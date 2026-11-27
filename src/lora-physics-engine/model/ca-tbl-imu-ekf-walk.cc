@@ -637,44 +637,18 @@ CaTblImuEkf::WinSolveWalk()
     // chi2_1(0.999) = 10.83).
     if (m_mirOn && W >= m_winW && (++m_mirCount % 20) == 0)
     {
-        std::vector<std::pair<double, double>> a;
-        for (const auto& c : m_win)
-        {
-            for (const auto& r : c.ranges)
-            {
-                bool seen = false;
-                for (const auto& q : a)
-                {
-                    seen = seen || std::hypot(q.first - r.ax, q.second - r.ay) < 1.0;
-                }
-                if (!seen)
-                {
-                    a.push_back({r.ax, r.ay});
-                }
-            }
-        }
-        if (a.size() < 2)
+        // DD 79 v7: C1 information-weighted line and C2 ambiguity check (MirrorLine).
+        double nx = 0.0, ny = 0.0, lc = 0.0;
+        bool ambiguous = false;
+        if (!MirrorLine(fidx, iC, x, W, nx, ny, lc, ambiguous))
         {
             return;
         }
-        double ax = 0.0, ay = 0.0;
-        for (const auto& q : a)
+        if (!ambiguous)
         {
-            ax += q.first;
-            ay += q.second;
+            ++m_mirSkipAmb;
+            return;
         }
-        ax /= static_cast<double>(a.size());
-        ay /= static_cast<double>(a.size());
-        double sxx = 0.0, sxy = 0.0, syy = 0.0;
-        for (const auto& q : a)
-        {
-            sxx += (q.first - ax) * (q.first - ax);
-            sxy += (q.first - ax) * (q.second - ay);
-            syy += (q.second - ay) * (q.second - ay);
-        }
-        const double th = 0.5 * std::atan2(2.0 * sxy, sxx - syy);
-        const double nx = -std::sin(th), ny = std::cos(th); // the line's normal
-        const double lc = -(nx * ax + ny * ay);
         auto lm = [&](std::vector<double>& v) {
             double lam = 1e-3;
             build(v);
@@ -736,7 +710,7 @@ CaTblImuEkf::WinSolveWalk()
         const double ca = lm(va);
         const double cb = lm(vb);
         usePrior = true;
-        if (MirrorDecide(ca, cb)) // DD 79 v6: per-run alpha spending (MirrorDecide)
+        if (MirrorAccept(va, vb, W, nx, ny, lc, ca, cb)) // DD 79 v7: C3, then v6's alpha spending
         {
             ++m_mirFlips;
             ReflectAcross(nx, ny, lc); // clears the window: its trajectory was the other root's

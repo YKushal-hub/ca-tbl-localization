@@ -288,6 +288,10 @@ class CaTblImuEkf
     //! DD 79 v6 diagnostics (report only): largest statistic seen, and tests above v5's flat chi2_1(0.999) = 10.83.
     double MirrorMaxStat() const { return m_mirMaxStat; }
     uint64_t MirrorOverFlat() const { return m_mirOverFlat; }
+    //! DD 79 v7 diagnostics: tests skipped because the ranges already separate the sides (C2), and tests voided because the
+    //! reflected solve did not converge to the mirror root (C3).
+    uint64_t MirrorSkipNotAmbiguous() const { return m_mirSkipAmb; }
+    uint64_t MirrorVoidNotMirror() const { return m_mirVoidRoot; }
     double WindowLastRms() const { return m_winLastRms; }
     uint64_t IteratedUpdates() const { return m_iterUpdates; }
     uint64_t IteratedPasses() const { return m_iterPasses; }
@@ -391,6 +395,15 @@ class CaTblImuEkf
     uint64_t m_mirOverFlat = 0; //!< DD 79 v6 diagnostic
     //! DD 79 v6: counts the test and returns whether the cost drop ca - cb clears the k-th test's alpha-spending threshold.
     bool MirrorDecide(double ca, double cb);
+    uint64_t m_mirSkipAmb = 0;  //!< DD 79 v7 diagnostic (C2)
+    uint64_t m_mirVoidRoot = 0; //!< DD 79 v7 diagnostic (C3)
+    //! DD 79 v7 C1 + C2: the information-weighted TLS line through the window's anchors, and whether reflecting the window
+    //! trajectory x across it leaves the range cost within kGate1 (a genuine mirror ambiguity). False if fewer than 2 anchors.
+    bool MirrorLine(const std::map<int, int>& fidx, int iC, const std::vector<double>& x, int W, double& nx, double& ny,
+                    double& lc, bool& ambiguous) const;
+    //! DD 79 v7 C3, then v6's MirrorDecide: reflect only if vb converged to the mirror root and the cost drop clears alpha_k.
+    bool MirrorAccept(const std::vector<double>& va, const std::vector<double>& vb, int W, double nx, double ny, double lc,
+                      double ca, double cb);
     int m_winMin = 8;
     double m_winBiasSigma = 0.0;
     double m_winScaleSigma = 0.0;

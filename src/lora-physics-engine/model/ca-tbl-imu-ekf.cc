@@ -522,6 +522,118 @@ CaTblImuEkf::MirrorDecide(double ca, double cb)
     return stat > hi;
 }
 
+// DD 79 v7 (DEV_PLAN_741, v7). C1: each distinct anchor (1 m merge) is weighted by the range information it gives in the
+// window, sum of 1/var over its ranges, so precise short-range anchors set the line rather than far gateways with coarse ranges.
+// C2: the window trajectory x is reflected across that line (positions only, no re-solve; finder offsets as they stand) and its
+// whitened range cost is compared with x's. A change above kGate1 = chi2_1(0.999) = 10.83 means the ranges already tell the
+// sides apart: no mirror ambiguity, so no test.
+bool
+CaTblImuEkf::MirrorLine(const std::map<int, int>& fidx, int iC, const std::vector<double>& x, int W, double& nx, double& ny,
+                        double& lc, bool& ambiguous) const
+{
+    std::vector<std::array<double, 3>> a; // x, y, weight
+    for (const auto& c : m_win)
+    {
+        for (const auto& r : c.ranges)
+        {
+            const double w = r.var > 0.0 ? 1.0 / r.var : 0.0;
+            bool seen = false;
+            for (auto& q : a)
+            {
+                if (std::hypot(q[0] - r.ax, q[1] - r.ay) < 1.0)
+                {
+                    q[2] += w;
+                    seen = true;
+                    break;
+                }
+            }
+            if (!seen)
+            {
+                a.push_back({r.ax, r.ay, w});
+            }
+        }
+    }
+    double sw = 0.0, ax = 0.0, ay = 0.0;
+    for (const auto& q : a)
+    {
+        sw += q[2];
+        ax += q[2] * q[0];
+        ay += q[2] * q[1];
+    }
+    if (a.size() < 2 || !(sw > 0.0))
+    {
+        return false;
+    }
+    ax /= sw;
+    ay /= sw;
+    double sxx = 0.0, sxy = 0.0, syy = 0.0;
+    for (const auto& q : a)
+    {
+        sxx += q[2] * (q[0] - ax) * (q[0] - ax);
+        sxy += q[2] * (q[0] - ax) * (q[1] - ay);
+        syy += q[2] * (q[1] - ay) * (q[1] - ay);
+    }
+    const double th = 0.5 * std::atan2(2.0 * sxy, sxx - syy);
+    nx = -std::sin(th);
+    ny = std::cos(th);
+    lc = -(nx * ax + ny * ay);
+    double c0 = 0.0, c1 = 0.0;
+    const int Wn = std::min(W, static_cast<int>(m_win.size()));
+    for (int k = 0; k < Wn; ++k)
+    {
+        const double px = x[2 * k], py = x[2 * k + 1];
+        const double sd = nx * px + ny * py + lc;
+        const double rx = px - 2.0 * sd * nx, ry = py - 2.0 * sd * ny;
+        for (const auto& r : m_win[k].ranges)
+        {
+            if (!(r.var > 0.0))
+            {
+                continue;
+            }
+            double qx = r.ax, qy = r.ay;
+            if (r.finder >= 0)
+            {
+                const auto it = fidx.find(r.finder);
+                if (it != fidx.end())
+                {
+                    qx += x[iC + 2 * it->second];
+                    qy += x[iC + 2 * it->second + 1];
+                }
+            }
+            const double e0 = std::hypot(px - qx, py - qy) - r.r;
+            const double e1 = std::hypot(rx - qx, ry - qy) - r.r;
+            c0 += e0 * e0 / r.var;
+            c1 += e1 * e1 / r.var;
+        }
+    }
+    ambiguous = std::isfinite(c0) && std::isfinite(c1) && std::fabs(c1 - c0) <= 10.83; // kGate1, chi2_1(0.999)
+    return true;
+}
+
+// DD 79 v7 C3: the reflected solve vb must have converged to the mirror root, i.e. its positions are on average closer to the
+// reflection of va than to va. If not, the alternative was a third minimum, not the mirror: the test counts toward k (its alpha
+// share is spent unused) but cannot reflect.
+bool
+CaTblImuEkf::MirrorAccept(const std::vector<double>& va, const std::vector<double>& vb, int W, double nx, double ny, double lc,
+                          double ca, double cb)
+{
+    double dMir = 0.0, dSame = 0.0;
+    for (int k = 0; k < W; ++k)
+    {
+        const double sd = nx * va[2 * k] + ny * va[2 * k + 1] + lc;
+        const double mx = va[2 * k] - 2.0 * sd * nx, my = va[2 * k + 1] - 2.0 * sd * ny;
+        dMir += std::hypot(vb[2 * k] - mx, vb[2 * k + 1] - my);
+        dSame += std::hypot(vb[2 * k] - va[2 * k], vb[2 * k + 1] - va[2 * k + 1]);
+    }
+    if (!(dMir < dSame))
+    {
+        ++m_mirTests;
+        ++m_mirVoidRoot;
+        return false;
+    }
+    return MirrorDecide(ca, cb);
+}
+
 void
 CaTblImuEkf::ReflectAcross(double a, double b, double c)
 {
@@ -2226,44 +2338,18 @@ CaTblImuEkf::WinSolve()
     // v4/v5 used a flat chi2_1(0.999) = 10.83). Run every 20th full-window solve.
     if (m_mirOn && W >= m_winW && (++m_mirCount % 20) == 0)
     {
-        std::vector<std::pair<double, double>> a;
-        for (const auto& c : m_win)
-        {
-            for (const auto& r : c.ranges)
-            {
-                bool seen = false;
-                for (const auto& q : a)
-                {
-                    seen = seen || std::hypot(q.first - r.ax, q.second - r.ay) < 1.0;
-                }
-                if (!seen)
-                {
-                    a.push_back({r.ax, r.ay});
-                }
-            }
-        }
-        if (a.size() < 2)
+        // DD 79 v7: C1 information-weighted line and C2 ambiguity check (MirrorLine).
+        double nx = 0.0, ny = 0.0, lc = 0.0;
+        bool ambiguous = false;
+        if (!MirrorLine(fidx, iC, x, W, nx, ny, lc, ambiguous))
         {
             return;
         }
-        double ax = 0.0, ay = 0.0;
-        for (const auto& q : a)
+        if (!ambiguous)
         {
-            ax += q.first;
-            ay += q.second;
+            ++m_mirSkipAmb;
+            return;
         }
-        ax /= static_cast<double>(a.size());
-        ay /= static_cast<double>(a.size());
-        double sxx = 0.0, sxy = 0.0, syy = 0.0;
-        for (const auto& q : a)
-        {
-            sxx += (q.first - ax) * (q.first - ax);
-            sxy += (q.first - ax) * (q.second - ay);
-            syy += (q.second - ay) * (q.second - ay);
-        }
-        const double th = 0.5 * std::atan2(2.0 * sxy, sxx - syy);
-        const double nx = -std::sin(th), ny = std::cos(th); // the line's normal
-        const double lc = -(nx * ax + ny * ay);
         auto lm = [&](std::vector<double>& v) {
             double lambda = 1e-3;
             build(v);
@@ -2325,7 +2411,7 @@ CaTblImuEkf::WinSolve()
         const double ca = lm(va);
         const double cb = lm(vb);
         usePrior = true;
-        if (MirrorDecide(ca, cb)) // DD 79 v6: per-run alpha spending (MirrorDecide)
+        if (MirrorAccept(va, vb, W, nx, ny, lc, ca, cb)) // DD 79 v7: C3, then v6's alpha spending
         {
             ++m_mirFlips;
             ReflectAcross(nx, ny, lc); // clears the window: its trajectory was the other root's
