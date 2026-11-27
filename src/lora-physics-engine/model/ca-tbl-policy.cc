@@ -214,6 +214,7 @@ CaTblPolicyConfig::CaTblPolicyConfig()
     tofRecal = false; // C2; off: 868 MHz ranges used as measured
     acquireNegInfo = false; // C1; off: non-detections ignored
     acquireHandoverCurvature = false; // N.58; off: the median-range guard alone
+    acquireMirrorTest = false; // DD 79; off: the cloud hands over at its first one-mode moment
     relayNisInflate = false; // B1; off: a relay's P_B is used as it stands
     rssiCorrInflate = false; // B2; off: successive 868 MHz RSSI ranges are fused as independent, as before
     rssiCorrDistM = 30.0;    // ShadowingParams::DefaultsFor(ENV_RURAL_FORESTED).correlationDistanceM
@@ -1221,6 +1222,8 @@ CaTblPolicy::PfInit(double cx, double cy, double half)
     }
     m_pfActive = true;
     m_pfCycles = 0;
+    m_pfMirrorTested = false; // DD 79: every new cloud (start-up or DD 34 re-entry) is tested once
+    m_pfMirrorLive = false;
 }
 
 void
@@ -1429,16 +1432,96 @@ CaTblPolicy::PfUpdate(const std::vector<CaTblRangeMeasurement>& meas, const std:
             }
         }
     }
-    if (wA < 0.02 || wB < 0.02)
+    bool one = (wA < 0.02 || wB < 0.02);
+    if (!one)
     {
-        return true;
+        mA /= wA;
+        mB /= wB;
+        const double vA = std::max(1e-9, qA / wA - mA * mA);
+        const double vB = std::max(1e-9, qB / wB - mB * mB);
+        const double D = std::sqrt(2.0) * std::fabs(mA - mB) / std::sqrt(vA + vB);
+        one = D < 3.0;
     }
-    mA /= wA;
-    mB /= wB;
-    const double vA = std::max(1e-9, qA / wA - mA * mA);
-    const double vB = std::max(1e-9, qB / wB - mB * mB);
-    const double D = std::sqrt(2.0) * std::fabs(mA - mB) / std::sqrt(vA + vB);
-    return D < 3.0;
+    if (one && m_config.acquireMirrorTest && !m_pfMirrorTested)
+    {
+        return !PfMirrorInject(meas); // DD 79: hold this hand-over if the reflection was injected
+    }
+    return one;
+}
+
+// DD 79 --acquireMirrorTest. Ranges from anchors on one line cannot tell a point from its reflection across that line; a
+// cloud that has collapsed onto one side by resampling (REALISTIC-14 ROAD3 seed 2313: the camp's two searchers directly below
+// gateway 101, the worker 24 m off their line, handed over on the mirror side with SD 5.75 m) is then locked there for good.
+// At the first one-mode moment, every other particle is replaced by the reflection of its neighbour across the total-least-
+// squares line through this cycle's distinct anchors, and the hand-over waits: the IMU-propagated particles and the next
+// ranges keep the side that fits, and the cloud hands over the next time it is one mode. With anchors off the line the
+// reflected half contradicts the ranges at once. Fewer than two distinct anchors: nothing to reflect across; the hand-over
+// goes ahead (marked tested). Returns true if it injected.
+bool
+CaTblPolicy::PfMirrorInject(const std::vector<CaTblRangeMeasurement>& meas)
+{
+    m_pfMirrorTested = true;
+    std::vector<std::pair<double, double>> a;
+    for (const auto& m : meas)
+    {
+        bool seen = false;
+        for (const auto& q : a)
+        {
+            seen = seen || std::hypot(q.first - m.anchorX, q.second - m.anchorY) < 1.0;
+        }
+        if (!seen)
+        {
+            a.push_back({m.anchorX, m.anchorY});
+        }
+    }
+    if (a.size() < 2 || m_pf.size() < 2)
+    {
+        return false;
+    }
+    double ax = 0.0, ay = 0.0;
+    for (const auto& q : a)
+    {
+        ax += q.first;
+        ay += q.second;
+    }
+    ax /= static_cast<double>(a.size());
+    ay /= static_cast<double>(a.size());
+    double sxx = 0.0, sxy = 0.0, syy = 0.0;
+    for (const auto& q : a)
+    {
+        sxx += (q.first - ax) * (q.first - ax);
+        sxy += (q.first - ax) * (q.second - ay);
+        syy += (q.second - ay) * (q.second - ay);
+    }
+    // Direction of the line: the principal eigenvector of the anchors' scatter.
+    const double th = 0.5 * std::atan2(2.0 * sxy, sxx - syy);
+    const double ux = std::cos(th), uy = std::sin(th);
+    auto refl = [&](double x, double y, double& rx, double& ry) {
+        const double dx = x - ax, dy = y - ay;
+        const double along = dx * ux + dy * uy;
+        rx = ax + 2.0 * along * ux - dx;
+        ry = ay + 2.0 * along * uy - dy;
+    };
+    double cxx, cxy, cyy;
+    PfStats(m_pfMirrorOx, m_pfMirrorOy, cxx, cxy, cyy);
+    refl(m_pfMirrorOx, m_pfMirrorOy, m_pfMirrorRx, m_pfMirrorRy);
+    double sw = 0.0;
+    for (size_t k = 1; k < m_pf.size(); k += 2)
+    {
+        refl(m_pf[k - 1].x, m_pf[k - 1].y, m_pf[k].x, m_pf[k].y);
+        m_pf[k].w = m_pf[k - 1].w;
+    }
+    for (const auto& p : m_pf)
+    {
+        sw += p.w;
+    }
+    for (auto& p : m_pf)
+    {
+        p.w = (sw > 0.0) ? p.w / sw : 1.0 / static_cast<double>(m_pf.size());
+    }
+    ++m_pfMirrorInjects;
+    m_pfMirrorLive = true;
+    return true;
 }
 
 void
@@ -2520,6 +2603,14 @@ CaTblPolicy::StepImpl(double dt,
             m_pfActive = false;
             m_reacqArmed = true; // DD 34: a hand-over arms the re-acquisition (inert unless --reacquireSigmaM)
             ++m_pfHandovers;
+            if (m_pfMirrorLive) // DD 79: did the data keep the reflected side?
+            {
+                m_pfMirrorLive = false;
+                if (std::hypot(mx - m_pfMirrorRx, my - m_pfMirrorRy) < std::hypot(mx - m_pfMirrorOx, my - m_pfMirrorOy))
+                {
+                    ++m_pfMirrorFlips;
+                }
+            }
             std::cout << "PFACQ_HANDOVER cycles=" << m_pfCycles << " x=" << mx << " y=" << my
                       << " sd=" << std::sqrt(std::max(0.0, cxx + cyy)) << "\n";
         }

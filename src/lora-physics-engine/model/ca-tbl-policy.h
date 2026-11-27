@@ -606,6 +606,9 @@ struct CaTblPolicyConfig
     bool benefitNisInflate = false;
     bool acquireNegInfo;          //!< C1 --acquireNegInfo: silent addressed gateways down-weight the acquisition particles
     bool acquireHandoverCurvature; //!< N.58 --acquireHandoverCurvature: hand over only once every range is linearisable
+    //! DD 79 --acquireMirrorTest: before the cloud first hands over, its reflection across the best-fit line through this cycle's
+    //! anchors joins it, so a collinear-anchor mirror root is tested by the data before the filter takes over. False (default): off.
+    bool acquireMirrorTest = false;
     double negR50M[3];            //!< C1: per tier, the range at which a link works half the time (engine-fitted)
     double negSigmaDb;            //!< C1: the margin spread of that delivery curve
     bool relayNisInflate;         //!< B1 --relayNisInflate: the filter tracks its NIS so relays can scale P_B by it
@@ -1314,6 +1317,8 @@ class CaTblPolicy
     double GetTofRecalBias() const { return m_recalBias; }
     //! B1 --relayNisInflate: this filter's running NIS mean (1.0 until it has updates or when off).
     uint64_t GetPfCurvatureHolds() const { return m_pfCurvatureHolds; }
+    uint64_t GetPfMirrorInjects() const { return m_pfMirrorInjects; } //!< DD 79
+    uint64_t GetPfMirrorFlips() const { return m_pfMirrorFlips; }     //!< DD 79: hand-overs nearer the reflected mean
     double GetNisMean() const { return m_config.imuFilterEkf5 ? m_ekf5.NisMean() : m_ekf.NisMean(); }
     uint64_t GetTofRecalPairs() const { return m_recalPairs; }
     //! B2 --rssiCorrInflate: 868 MHz ranges inflated, and their mean variance factor.
@@ -1680,6 +1685,12 @@ uint64_t GetLoneStayVetoes() const { return m_loneStayVetoes; }
     uint64_t m_pfSalt = 0;
     uint64_t m_pfHandovers = 0;
     uint64_t m_pfCurvatureHolds = 0; //!< N.58: cycles the curvature guard kept the cloud
+    bool m_pfMirrorTested = false;   //!< DD 79: this cloud's reflection has been injected
+    bool m_pfMirrorLive = false;     //!< DD 79: injected and not yet handed over
+    uint64_t m_pfMirrorInjects = 0;  //!< DD 79
+    uint64_t m_pfMirrorFlips = 0;    //!< DD 79
+    double m_pfMirrorOx = 0.0, m_pfMirrorOy = 0.0, m_pfMirrorRx = 0.0, m_pfMirrorRy = 0.0; //!< DD 79: means at injection
+    __attribute__((noinline)) bool PfMirrorInject(const std::vector<CaTblRangeMeasurement>& meas); //!< DD 79
     uint32_t m_pfCycles = 0;
     bool m_pfTestForceOne = false; //!< V4 fixture: skip the unimodality test
     double m_pfFloor2 = 0.0; //!< V4: squared inter-particle spacing of the last prior cloud

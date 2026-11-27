@@ -7571,6 +7571,8 @@ struct SpecOptions
     double acquireHpA = 0.0, acquireHpB = 0.0, acquireHpC = 0.0; //!< set in main() from the ridge
     //! N.58 --acquireHandoverCurvature: the cloud hands over only once every range is linearisable.
     bool acquireHandoverCurvature = false;
+    //! DD 79 --acquireMirrorTest: the cloud's reflection across its anchors' line is tested before the first hand-over.
+    bool acquireMirrorTest = false;
     //! B1 --relayNisInflate (scope 2026-10-17): relays scale P_B by their own running NIS before it widens a range.
     bool relayNisInflate = false;
     //! B2 --rssiCorrInflate (scope 2026-10-17).
@@ -8322,6 +8324,7 @@ RunArm(CaTblPolicyMode armMode,
     pcfg.tofRecal = spec.tofRecal;                   // --- C2 --- (false by default: off)
     pcfg.acquireNegInfo = spec.acquireNegInfo;       // --- C1 --- (false by default: off)
     pcfg.acquireHandoverCurvature = spec.acquireHandoverCurvature; // N.58 (false by default: off)
+    pcfg.acquireMirrorTest = spec.acquireMirrorTest; // DD 79 (false by default: off)
     pcfg.relayNisInflate = spec.relayNisInflate;     // --- B1 --- (false by default: off)
     pcfg.rssiCorrInflate = spec.rssiCorrInflate;     // --- B2 --- (false by default: off)
     pcfg.acquireParticleCount = g_acquireParticleCount; // DD 70
@@ -18319,6 +18322,11 @@ RunArm(CaTblPolicyMode armMode,
             std::cout << "    N.58 acquireHandoverCurvature (" << CaTblPolicyModeName(armMode) << "): cycles the curvature guard kept the cloud "
                       << policy.GetPfCurvatureHolds() << "\n";
         }
+        if (spec.acquireMirrorTest)
+        {
+            std::cout << "DD79 acquireMirrorTest (" << CaTblPolicyModeName(armMode) << "): tag-0 reflections injected "
+                      << policy.GetPfMirrorInjects() << ", hand-overs on the reflected side " << policy.GetPfMirrorFlips() << "\n";
+        }
         if (spec.oracleTrigger)
         {
             uint64_t subjOracle = 0;
@@ -19566,6 +19574,13 @@ main(int argc, char* argv[])
                  "2.4 GHz 328 m, sigma 9.1 dB) -- the non-detection evidence a range-only filter otherwise discards "
                  "(Koch 2007). Gateways only: surveyed positions; no finder's true position is used.",
                  spec.acquireNegInfo);
+    cmd.AddValue("acquireMirrorTest",
+                 "DD 79, with --acquireParticles. False (default): the cloud hands over at its first one-mode moment. True: at "
+                 "that moment every other particle is replaced by its neighbour's reflection across the total-least-squares line "
+                 "through the cycle's anchors, and the hand-over waits until the cloud is one mode again, so a collinear-anchor "
+                 "mirror root is decided by the IMU-propagated particles and the ranges, not by resampling. Why: REALISTIC-14 "
+                 "ROAD3 seed 2313 handed over on the mirror of the camp-gateway line and stayed 0.5-2.7 km off with SD < 8 m.",
+                 spec.acquireMirrorTest);
     cmd.AddValue("acquireHandoverCurvature",
                  "N.58, with --acquireParticles. False (default): the cloud hands over to the filter once its largest SD "
                  "is under a quarter of the cycle's MEDIAN range, which km-long 868 MHz ranges dominate. True: also only "
@@ -24104,6 +24119,11 @@ main(int argc, char* argv[])
         spec.acquireHpA = 0.0; // allowed: -y + ridgeY >= 0, the work sites' side
         spec.acquireHpB = -1.0;
         spec.acquireHpC = gwRidgeYArg * boxHalfM;
+    }
+    if (spec.acquireMirrorTest && !spec.acquireParticles)
+    {
+        std::cerr << "FATAL: --acquireMirrorTest needs --acquireParticles (it tests that cloud's handover)\n";
+        return 1;
     }
     if (spec.acquireHandoverCurvature && !spec.acquireParticles)
     {
