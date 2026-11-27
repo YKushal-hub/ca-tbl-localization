@@ -1341,7 +1341,7 @@ CaTblPolicy::PfUpdate(const std::vector<CaTblRangeMeasurement>& meas, const std:
                 ++j;
                 c += m_pf[j].w;
             }
-            out.push_back(PfParticle{m_pf[j].x, m_pf[j].y, 1.0 / n});
+            out.push_back(PfParticle{m_pf[j].x, m_pf[j].y, 1.0 / n, m_pf[j].refl}); // DD 79: the label is inherited
         }
         double x0 = 1e300, x1 = -1e300, y0 = 1e300, y1 = -1e300;
         for (const auto& p : out)
@@ -1446,6 +1446,23 @@ CaTblPolicy::PfUpdate(const std::vector<CaTblRangeMeasurement>& meas, const std:
     {
         return !PfMirrorInject(meas); // DD 79: hold this hand-over if the reflection was injected
     }
+    if (one && m_pfMirrorLive)
+    {
+        // DD 79: hand over only once the data has decided between the two roots: the losing label's weight share below
+        // e^(-chi2_1(0.999) / 2) = e^(-10.83 / 2) = 0.0045, a 0.999 likelihood-ratio test of one root against the other.
+        double sr = 0.0, st = 0.0;
+        for (const auto& p : m_pf)
+        {
+            st += p.w;
+            sr += p.refl ? p.w : 0.0;
+        }
+        const double share = (st > 0.0) ? sr / st : 0.5;
+        if (std::min(share, 1.0 - share) >= std::exp(-10.83 / 2.0))
+        {
+            ++m_pfMirrorHolds;
+            return false;
+        }
+    }
     return one;
 }
 
@@ -1454,7 +1471,8 @@ CaTblPolicy::PfUpdate(const std::vector<CaTblRangeMeasurement>& meas, const std:
 // gateway 101, the worker 24 m off their line, handed over on the mirror side with SD 5.75 m) is then locked there for good.
 // At the first one-mode moment, every other particle is replaced by the reflection of its neighbour across the total-least-
 // squares line through this cycle's distinct anchors, and the hand-over waits: the IMU-propagated particles and the next
-// ranges keep the side that fits, and the cloud hands over the next time it is one mode. With anchors off the line the
+// ranges keep the side that fits; the cloud hands over once it is one mode and the losing side's weight share (particles
+// carry their origin through resampling) is below 0.0045 (v1 handed over at the next one-mode cycle: a coin flip, rejected). With anchors off the line the
 // reflected half contradicts the ranges at once. Fewer than two distinct anchors: nothing to reflect across; the hand-over
 // goes ahead (marked tested). Returns true if it injected.
 bool
@@ -1510,6 +1528,8 @@ CaTblPolicy::PfMirrorInject(const std::vector<CaTblRangeMeasurement>& meas)
     {
         refl(m_pf[k - 1].x, m_pf[k - 1].y, m_pf[k].x, m_pf[k].y);
         m_pf[k].w = m_pf[k - 1].w;
+        m_pf[k].refl = true;
+        m_pf[k - 1].refl = false;
     }
     for (const auto& p : m_pf)
     {

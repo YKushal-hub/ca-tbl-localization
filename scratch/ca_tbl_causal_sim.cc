@@ -18325,7 +18325,7 @@ RunArm(CaTblPolicyMode armMode,
         if (spec.acquireMirrorTest)
         {
             std::cout << "DD79 acquireMirrorTest (" << CaTblPolicyModeName(armMode) << "): tag-0 reflections injected "
-                      << policy.GetPfMirrorInjects() << ", hand-overs on the reflected side " << policy.GetPfMirrorFlips() << "\n";
+                      << policy.GetPfMirrorInjects() << ", hand-overs on the reflected side " << policy.GetPfMirrorFlips() << ", cycles held undecided " << policy.GetPfMirrorHolds() << "\n";
         }
         if (spec.oracleTrigger)
         {
@@ -19577,7 +19577,7 @@ main(int argc, char* argv[])
     cmd.AddValue("acquireMirrorTest",
                  "DD 79, with --acquireParticles. False (default): the cloud hands over at its first one-mode moment. True: at "
                  "that moment every other particle is replaced by its neighbour's reflection across the total-least-squares line "
-                 "through the cycle's anchors, and the hand-over waits until the cloud is one mode again, so a collinear-anchor "
+                 "through the cycle's anchors, and the hand-over waits until one side's weight share is below e^(-chi2_1(0.999)/2), so a collinear-anchor "
                  "mirror root is decided by the IMU-propagated particles and the ranges, not by resampling. Why: REALISTIC-14 "
                  "ROAD3 seed 2313 handed over on the mirror of the camp-gateway line and stayed 0.5-2.7 km off with SD < 8 m.",
                  spec.acquireMirrorTest);

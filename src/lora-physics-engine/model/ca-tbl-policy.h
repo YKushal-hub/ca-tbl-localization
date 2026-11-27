@@ -1319,6 +1319,7 @@ class CaTblPolicy
     uint64_t GetPfCurvatureHolds() const { return m_pfCurvatureHolds; }
     uint64_t GetPfMirrorInjects() const { return m_pfMirrorInjects; } //!< DD 79
     uint64_t GetPfMirrorFlips() const { return m_pfMirrorFlips; }     //!< DD 79: hand-overs nearer the reflected mean
+    uint64_t GetPfMirrorHolds() const { return m_pfMirrorHolds; }     //!< DD 79
     double GetNisMean() const { return m_config.imuFilterEkf5 ? m_ekf5.NisMean() : m_ekf.NisMean(); }
     uint64_t GetTofRecalPairs() const { return m_recalPairs; }
     //! B2 --rssiCorrInflate: 868 MHz ranges inflated, and their mean variance factor.
@@ -1657,6 +1658,7 @@ uint64_t GetLoneStayVetoes() const { return m_loneStayVetoes; }
         double x;
         double y;
         double w;
+        bool refl = false; //!< DD 79: drawn from the injected reflection
     };
     std::vector<PfParticle> m_pf;
     uint64_t m_pfHalfPlaneCut = 0; //!< DD 29: particle-updates zeroed for lying across the gateway line
@@ -1689,6 +1691,7 @@ uint64_t GetLoneStayVetoes() const { return m_loneStayVetoes; }
     bool m_pfMirrorLive = false;     //!< DD 79: injected and not yet handed over
     uint64_t m_pfMirrorInjects = 0;  //!< DD 79
     uint64_t m_pfMirrorFlips = 0;    //!< DD 79
+    uint64_t m_pfMirrorHolds = 0;    //!< DD 79: one-mode cycles held because the roots were not yet decided
     double m_pfMirrorOx = 0.0, m_pfMirrorOy = 0.0, m_pfMirrorRx = 0.0, m_pfMirrorRy = 0.0; //!< DD 79: means at injection
     __attribute__((noinline)) bool PfMirrorInject(const std::vector<CaTblRangeMeasurement>& meas); //!< DD 79
     uint32_t m_pfCycles = 0;
