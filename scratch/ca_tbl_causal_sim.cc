@@ -18324,8 +18324,8 @@ RunArm(CaTblPolicyMode armMode,
         }
         if (spec.acquireMirrorTest)
         {
-            std::cout << "DD79 acquireMirrorTest (" << CaTblPolicyModeName(armMode) << "): tag-0 reflections injected "
-                      << policy.GetPfMirrorInjects() << ", hand-overs on the reflected side " << policy.GetPfMirrorFlips() << ", cycles held undecided " << policy.GetPfMirrorHolds() << "\n";
+            std::cout << "DD79 acquireMirrorTest (" << CaTblPolicyModeName(armMode) << "): tag-0 windows tested "
+                      << policy.GetMirrorTests() << ", reflections applied " << policy.GetMirrorFlips() << "\n";
         }
         if (spec.oracleTrigger)
         {
@@ -19575,11 +19575,12 @@ main(int argc, char* argv[])
                  "(Koch 2007). Gateways only: surveyed positions; no finder's true position is used.",
                  spec.acquireNegInfo);
     cmd.AddValue("acquireMirrorTest",
-                 "DD 79, with --acquireParticles. False (default): the cloud hands over at its first one-mode moment. True: at "
-                 "that moment every other particle is replaced by its neighbour's reflection across the total-least-squares line "
-                 "through the cycle's anchors, and the hand-over waits until one side's weight share is below e^(-chi2_1(0.999)/2), so a collinear-anchor "
-                 "mirror root is decided by the IMU-propagated particles and the ranges, not by resampling. Why: REALISTIC-14 "
-                 "ROAD3 seed 2313 handed over on the mirror of the camp-gateway line and stayed 0.5-2.7 km off with SD < 8 m.",
+                 "DD 79 (v3), with --acquireParticles. False (default): off. True: while the filter runs, its posterior steps over "
+                 "the last 60 cycles with ranges are compared with its own IMU-predicted steps and with their reflection across the "
+                 "total-least-squares line through the window's anchors; if the reflection fits better by more than chi2_1(0.999) = "
+                 "10.83 (in units of the filter's process variance), the position is reflected across that line. Why: anchors on one "
+                 "line (REALISTIC-14 ROAD3: the camp's searchers below gateway 101) leave a mirror root the ranges cannot reject; seed "
+                 "2313 locked on it and stayed 0.5-2.7 km off with SD < 8 m.",
                  spec.acquireMirrorTest);
     cmd.AddValue("acquireHandoverCurvature",
                  "N.58, with --acquireParticles. False (default): the cloud hands over to the filter once its largest SD "

@@ -42,6 +42,7 @@
 #include "ca-tbl-imu-ekf.h"
 
 #include <cstdint>
+#include <deque>
 #include <string>
 #include <map>
 #include <random>
@@ -606,8 +607,8 @@ struct CaTblPolicyConfig
     bool benefitNisInflate = false;
     bool acquireNegInfo;          //!< C1 --acquireNegInfo: silent addressed gateways down-weight the acquisition particles
     bool acquireHandoverCurvature; //!< N.58 --acquireHandoverCurvature: hand over only once every range is linearisable
-    //! DD 79 --acquireMirrorTest: before the cloud first hands over, its reflection across the best-fit line through this cycle's
-    //! anchors joins it, so a collinear-anchor mirror root is tested by the data before the filter takes over. False (default): off.
+    //! DD 79 --acquireMirrorTest (v3): while the filter runs, test its track against its reflection across the anchors' line
+    //! (IMU-predicted steps against posterior steps over 60 cycles) and reflect it on chi2_1(0.999). False (default): off.
     bool acquireMirrorTest = false;
     double negR50M[3];            //!< C1: per tier, the range at which a link works half the time (engine-fitted)
     double negSigmaDb;            //!< C1: the margin spread of that delivery curve
@@ -1317,9 +1318,8 @@ class CaTblPolicy
     double GetTofRecalBias() const { return m_recalBias; }
     //! B1 --relayNisInflate: this filter's running NIS mean (1.0 until it has updates or when off).
     uint64_t GetPfCurvatureHolds() const { return m_pfCurvatureHolds; }
-    uint64_t GetPfMirrorInjects() const { return m_pfMirrorInjects; } //!< DD 79
-    uint64_t GetPfMirrorFlips() const { return m_pfMirrorFlips; }     //!< DD 79: hand-overs nearer the reflected mean
-    uint64_t GetPfMirrorHolds() const { return m_pfMirrorHolds; }     //!< DD 79
+    uint64_t GetMirrorFlips() const { return m_mtFlips; }   //!< DD 79: reflections applied
+    uint64_t GetMirrorTests() const { return m_mtTests; }   //!< DD 79: full windows evaluated
     double GetNisMean() const { return m_config.imuFilterEkf5 ? m_ekf5.NisMean() : m_ekf.NisMean(); }
     uint64_t GetTofRecalPairs() const { return m_recalPairs; }
     //! B2 --rssiCorrInflate: 868 MHz ranges inflated, and their mean variance factor.
@@ -1658,7 +1658,6 @@ uint64_t GetLoneStayVetoes() const { return m_loneStayVetoes; }
         double x;
         double y;
         double w;
-        bool refl = false; //!< DD 79: drawn from the injected reflection
     };
     std::vector<PfParticle> m_pf;
     uint64_t m_pfHalfPlaneCut = 0; //!< DD 29: particle-updates zeroed for lying across the gateway line
@@ -1687,13 +1686,21 @@ uint64_t GetLoneStayVetoes() const { return m_loneStayVetoes; }
     uint64_t m_pfSalt = 0;
     uint64_t m_pfHandovers = 0;
     uint64_t m_pfCurvatureHolds = 0; //!< N.58: cycles the curvature guard kept the cloud
-    bool m_pfMirrorTested = false;   //!< DD 79: this cloud's reflection has been injected
-    bool m_pfMirrorLive = false;     //!< DD 79: injected and not yet handed over
-    uint64_t m_pfMirrorInjects = 0;  //!< DD 79
-    uint64_t m_pfMirrorFlips = 0;    //!< DD 79
-    uint64_t m_pfMirrorHolds = 0;    //!< DD 79: one-mode cycles held because the roots were not yet decided
-    double m_pfMirrorOx = 0.0, m_pfMirrorOy = 0.0, m_pfMirrorRx = 0.0, m_pfMirrorRy = 0.0; //!< DD 79: means at injection
-    __attribute__((noinline)) bool PfMirrorInject(const std::vector<CaTblRangeMeasurement>& meas); //!< DD 79
+    // ---- DD 79 --acquireMirrorTest (v3) ----
+    struct MirrorCycle
+    {
+        double ex, ey, dx, dy, q;                       //!< posterior step, IMU-predicted step, per-axis process variance
+        std::vector<std::pair<double, double>> anchors; //!< distinct anchor positions ranged this cycle
+    };
+    std::deque<MirrorCycle> m_mtWin;
+    bool m_mtHavePost = false;      //!< a previous posterior exists
+    bool m_mtHavePrior = false;     //!< this cycle's prior was recorded
+    double m_mtPx = 0.0, m_mtPy = 0.0, m_mtTr = 0.0; //!< previous posterior and its position trace
+    double m_mtQx = 0.0, m_mtQy = 0.0, m_mtQtr = 0.0; //!< this cycle's prior and its trace
+    int m_mtRest = 0;               //!< cycles left before the test runs again
+    uint64_t m_mtFlips = 0;
+    uint64_t m_mtTests = 0;
+    __attribute__((noinline)) void MirrorTestStep(const std::vector<CaTblRangeMeasurement>& meas);
     uint32_t m_pfCycles = 0;
     bool m_pfTestForceOne = false; //!< V4 fixture: skip the unimodality test
     double m_pfFloor2 = 0.0; //!< V4: squared inter-particle spacing of the last prior cloud
