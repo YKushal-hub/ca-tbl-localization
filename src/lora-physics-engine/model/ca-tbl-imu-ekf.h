@@ -292,6 +292,8 @@ class CaTblImuEkf
     //! reflected solve did not converge to the mirror root (C3).
     uint64_t MirrorSkipNotAmbiguous() const { return m_mirSkipAmb; }
     uint64_t MirrorVoidNotMirror() const { return m_mirVoidRoot; }
+    //! DD 79 v9 diagnostic: tests that passed C3 and the threshold but were blocked by C4 (no motion evidence).
+    uint64_t MirrorBlockNoMotion() const { return m_mirBlockMotion; }
     double WindowLastRms() const { return m_winLastRms; }
     uint64_t IteratedUpdates() const { return m_iterUpdates; }
     uint64_t IteratedPasses() const { return m_iterPasses; }
@@ -397,14 +399,17 @@ class CaTblImuEkf
     bool MirrorDecide(double ca, double cb);
     uint64_t m_mirSkipAmb = 0;  //!< DD 79 v7 diagnostic (C2)
     uint64_t m_mirVoidRoot = 0; //!< DD 79 v7 diagnostic (C3)
+    uint64_t m_mirBlockMotion = 0; //!< DD 79 v9 diagnostic (C4)
+    double m_mirThr = 0.0;         //!< DD 79 v9: the k-th threshold of the last MirrorDecide (C4 uses the same one)
     //! DD 79 v8: the joint-mirror line (through two window points, fixed anchors or finder effective positions, minimising the
     //! jointly reflected range + offset-prior cost J1), whether the mirror is not rejected (J1 <= J0 + kGate1), and the
     //! reflected finder offsets vb starts from. False if no line exists.
     bool MirrorLine(const std::map<int, int>& fidx, int iC, const std::vector<double>& x, int W, double& nx, double& ny,
                     double& lc, bool& ambiguous, std::vector<double>& offB) const;
     //! DD 79 v7 C3, then v6's MirrorDecide: reflect only if vb converged to the mirror root and the cost drop clears alpha_k.
+    //! v9 C4: ma, mb are the motion terms alone (odometry incl. dwell, heading walk, magnetometer) at va and vb.
     bool MirrorAccept(const std::vector<double>& va, const std::vector<double>& vb, int W, double nx, double ny, double lc,
-                      double ca, double cb);
+                      double ca, double cb, double ma, double mb);
     int m_winMin = 8;
     double m_winBiasSigma = 0.0;
     double m_winScaleSigma = 0.0;

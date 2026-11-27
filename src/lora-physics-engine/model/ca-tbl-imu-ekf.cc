@@ -519,6 +519,7 @@ CaTblImuEkf::MirrorDecide(double ca, double cb)
             hi = mid;
         }
     }
+    m_mirThr = hi; // DD 79 v9: C4 applies the same k-th threshold
     return stat > hi;
 }
 
@@ -662,7 +663,7 @@ CaTblImuEkf::MirrorLine(const std::map<int, int>& fidx, int iC, const std::vecto
 // share is spent unused) but cannot reflect.
 bool
 CaTblImuEkf::MirrorAccept(const std::vector<double>& va, const std::vector<double>& vb, int W, double nx, double ny, double lc,
-                          double ca, double cb)
+                          double ca, double cb, double ma, double mb)
 {
     double dMir = 0.0, dSame = 0.0;
     for (int k = 0; k < W; ++k)
@@ -678,7 +679,18 @@ CaTblImuEkf::MirrorAccept(const std::vector<double>& va, const std::vector<doubl
         ++m_mirVoidRoot;
         return false;
     }
-    return MirrorDecide(ca, cb);
+    if (!MirrorDecide(ca, cb))
+    {
+        return false;
+    }
+    // DD 79 v9 C4 (DEV_PLAN_741, v9): the joint mirror is a symmetry of the window's ranges, so what separates the sides is
+    // chirality, seen only by the motion terms. Their drop alone must also clear the k-th threshold (same alpha, a conjunction).
+    if (!(std::isfinite(ma) && std::isfinite(mb) && ma - mb > m_mirThr))
+    {
+        ++m_mirBlockMotion;
+        return false;
+    }
+    return true;
 }
 
 void
@@ -2090,9 +2102,15 @@ CaTblImuEkf::WinSolve()
     std::vector<double> H(static_cast<size_t>(n) * n), g(n);
     double cost = 0.0;
     int nres = 0;
+    double mcost = 0.0; // DD 79 v9 C4: the motion terms' share of cost (odometry incl. dwell, heading walk, magnetometer)
+    bool inMot = false;
     auto add = [&](double res, const int* id, const double* jac, int m, double var) {
         const double w = 1.0 / var;
         cost += res * res * w;
+        if (inMot)
+        {
+            mcost += res * res * w; // DD 79 v9 C4
+        }
         ++nres;
         for (int a = 0; a < m; ++a)
         {
@@ -2109,11 +2127,13 @@ CaTblImuEkf::WinSolve()
         std::fill(g.begin(), g.end(), 0.0);
         cost = 0.0;
         nres = 0;
+        mcost = 0.0;
         const double th0 = v[iT], b = v[iB], s = v[iS];
         for (int k = 0; k < W; ++k)
         {
             const WinCycle& c = m_win[k];
             const double thk = th0 + b * tau[k];
+            inMot = true; // DD 79 v9: odometry and magnetometer (below) are motion terms
             if (k > 0)
             {
                 if (c.dwell)
@@ -2145,6 +2165,7 @@ CaTblImuEkf::WinSolve()
                     }
                 }
             }
+            inMot = false;
             for (const auto& r : c.ranges)
             {
                 double qx = r.ax, qy = r.ay;
@@ -2171,6 +2192,7 @@ CaTblImuEkf::WinSolve()
                     add(rho - r.r, id, jac, 2, r.var);
                 }
             }
+            inMot = true;
             if (c.hasMag && c.magR > 0.0)
             {
                 double nu = thk - c.magZ;
@@ -2179,6 +2201,7 @@ CaTblImuEkf::WinSolve()
                 const double jac[2] = {1.0, tau[k]};
                 add(nu, id, jac, 2, c.magR);
             }
+            inMot = false;
             for (const auto& f : c.fixes)
             {
                 // A 2-D fix with covariance R: whiten by R's Cholesky factor (lower, l00 l10 l11).
@@ -2462,8 +2485,12 @@ CaTblImuEkf::WinSolve()
         }
         const double ca = lm(va);
         const double cb = lm(vb);
+        build(va); // DD 79 v9 C4: motion terms at each solution (still without the history prior)
+        const double ma = mcost;
+        build(vb);
+        const double mb = mcost;
         usePrior = true;
-        if (MirrorAccept(va, vb, W, nx, ny, lc, ca, cb)) // DD 79 v7: C3, then v6's alpha spending
+        if (MirrorAccept(va, vb, W, nx, ny, lc, ca, cb, ma, mb)) // DD 79 v7: C3, then v6's alpha spending
         {
             ++m_mirFlips;
             ReflectAcross(nx, ny, lc); // clears the window: its trajectory was the other root's
