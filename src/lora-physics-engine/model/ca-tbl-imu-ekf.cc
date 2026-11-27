@@ -485,6 +485,43 @@ CaTblImuEkf::SetPositionCov(double x, double y, double pxx, double pxy, double p
     SnapshotPrior();
 }
 
+// DD 79 v6 (DEV_PLAN_741, v6): per-run alpha spending for the mirror test. The k-th test of a filter instance uses the chi2_1
+// quantile at upper tail alpha_k = alpha * 6 / (pi^2 k^2). The weights sum to 1 (Basel series), so by Boole's inequality the chance
+// of any false reflection in a run is at most alpha, whatever the run length. alpha = 0.001 is v4/v5's tail (kGate1's chi2_1(0.999)).
+bool
+CaTblImuEkf::MirrorDecide(double ca, double cb)
+{
+    ++m_mirTests;
+    if (!std::isfinite(ca) || !std::isfinite(cb))
+    {
+        return false;
+    }
+    const double stat = ca - cb;
+    m_mirMaxStat = std::max(m_mirMaxStat, stat);
+    if (stat > 10.83) // v5's flat chi2_1(0.999), diagnostic count only
+    {
+        ++m_mirOverFlat;
+    }
+    const double k = static_cast<double>(m_mirTests);
+    const double alphaK = 0.001 * 6.0 / (M_PI * M_PI * k * k); // alpha 0.001 = kGate1's tail; 6/pi^2 exact
+    // chi2_1 upper tail at x is erfc(sqrt(x / 2)), decreasing in x: bisect for the quantile.
+    double lo = 0.0;
+    double hi = 400.0; // erfc(sqrt(200)) ~ 1e-88, far below any alphaK reached in a run
+    for (int it = 0; it < 200; ++it)
+    {
+        const double mid = 0.5 * (lo + hi);
+        if (std::erfc(std::sqrt(0.5 * mid)) > alphaK)
+        {
+            lo = mid;
+        }
+        else
+        {
+            hi = mid;
+        }
+    }
+    return stat > hi;
+}
+
 void
 CaTblImuEkf::ReflectAcross(double a, double b, double c)
 {
@@ -2185,7 +2222,8 @@ CaTblImuEkf::WinSolve()
     // squares line through the window's anchors. Both are solved (Levenberg-Marquardt, as WinSolve) on the window's own terms -- ranges,
     // IMU odometry with its stride and heading noise, magnetometer, fixes -- without the history prior (which carries the side the filter
     // is on). Cost is a sum of squared whitened residuals, so the difference is a log-likelihood ratio times two: the filter's position
-    // is reflected only if the reflection is better by more than chi2_1(0.999) = 10.83. Run every 20th full-window solve.
+    // is reflected only if the reflection is better by more than the k-th test's threshold (v6: alpha spending, MirrorDecide;
+    // v4/v5 used a flat chi2_1(0.999) = 10.83). Run every 20th full-window solve.
     if (m_mirOn && W >= m_winW && (++m_mirCount % 20) == 0)
     {
         std::vector<std::pair<double, double>> a;
@@ -2287,8 +2325,7 @@ CaTblImuEkf::WinSolve()
         const double ca = lm(va);
         const double cb = lm(vb);
         usePrior = true;
-        ++m_mirTests;
-        if (std::isfinite(ca) && std::isfinite(cb) && ca - cb > 10.83) // chi2_1(0.999)
+        if (MirrorDecide(ca, cb)) // DD 79 v6: per-run alpha spending (MirrorDecide)
         {
             ++m_mirFlips;
             ReflectAcross(nx, ny, lc); // clears the window: its trajectory was the other root's

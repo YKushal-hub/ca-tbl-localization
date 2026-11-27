@@ -7571,7 +7571,7 @@ struct SpecOptions
     double acquireHpA = 0.0, acquireHpB = 0.0, acquireHpC = 0.0; //!< set in main() from the ridge
     //! N.58 --acquireHandoverCurvature: the cloud hands over only once every range is linearisable.
     bool acquireHandoverCurvature = false;
-    //! DD 79 --acquireMirrorTest: the cloud's reflection across its anchors' line is tested before the first hand-over.
+    //! DD 79 --acquireMirrorTest (v6): the window smoother tests its trajectory against its reflection across the anchors' line.
     bool acquireMirrorTest = false;
     //! B1 --relayNisInflate (scope 2026-10-17): relays scale P_B by their own running NIS before it widens a range.
     bool relayNisInflate = false;
@@ -18325,7 +18325,9 @@ RunArm(CaTblPolicyMode armMode,
         if (spec.acquireMirrorTest)
         {
             std::cout << "DD79 acquireMirrorTest (" << CaTblPolicyModeName(armMode) << "): tag-0 windows tested "
-                      << policy.GetMirrorTests() << ", reflections applied " << policy.GetMirrorFlips() << "\n";
+                      << policy.GetMirrorTests() << ", reflections applied " << policy.GetMirrorFlips()
+                      << "; v6 diagnostics: largest statistic " << policy.GetMirrorMaxStat() << ", tests above flat 10.83 "
+                      << policy.GetMirrorOverFlat() << "\n";
         }
         if (spec.oracleTrigger)
         {
@@ -19575,10 +19577,11 @@ main(int argc, char* argv[])
                  "(Koch 2007). Gateways only: surveyed positions; no finder's true position is used.",
                  spec.acquireNegInfo);
     cmd.AddValue("acquireMirrorTest",
-                 "DD 79 (v4), with --ekf5Window. False (default): off. True: every 20th full-window solve, the smoother solves its "
+                 "DD 79 (v6), with --ekf5Window. False (default): off. True: every 20th full-window solve, the smoother solves its "
                  "window twice on the window's own terms (ranges, IMU odometry, magnetometer, fixes; no history prior), from its "
                  "trajectory and from that trajectory reflected across the total-least-squares line through the window's anchors, "
-                 "and reflects the filter if the reflection's cost is lower by more than chi2_1(0.999) = 10.83. Why: anchors on one "
+                 "and reflects the filter if the reflection's cost is lower by more than the k-th test's threshold: the chi2_1 "
+                 "quantile at tail 0.001*6/(pi^2 k^2), so a run's chance of any false reflection is at most 0.001. Why: anchors on one "
                  "line (REALISTIC-14 ROAD3: the camp's searchers below gateway 101) leave a mirror root the ranges cannot reject; "
                  "seed 2313 locked on it and stayed 0.5-2.7 km off with SD < 8 m.",
                  spec.acquireMirrorTest);

@@ -285,6 +285,9 @@ class CaTblImuEkf
     void SetMirrorTest(bool on) { m_mirOn = on; }
     uint64_t MirrorTests() const { return m_mirTests; }
     uint64_t MirrorFlips() const { return m_mirFlips; }
+    //! DD 79 v6 diagnostics (report only): largest statistic seen, and tests above v5's flat chi2_1(0.999) = 10.83.
+    double MirrorMaxStat() const { return m_mirMaxStat; }
+    uint64_t MirrorOverFlat() const { return m_mirOverFlat; }
     double WindowLastRms() const { return m_winLastRms; }
     uint64_t IteratedUpdates() const { return m_iterUpdates; }
     uint64_t IteratedPasses() const { return m_iterPasses; }
@@ -384,6 +387,10 @@ class CaTblImuEkf
     uint64_t m_mirCount = 0;   //!< DD 79: full-window solves seen
     uint64_t m_mirTests = 0;   //!< DD 79
     uint64_t m_mirFlips = 0;   //!< DD 79
+    double m_mirMaxStat = -1.0; //!< DD 79 v6 diagnostic; -1 = no finite test yet
+    uint64_t m_mirOverFlat = 0; //!< DD 79 v6 diagnostic
+    //! DD 79 v6: counts the test and returns whether the cost drop ca - cb clears the k-th test's alpha-spending threshold.
+    bool MirrorDecide(double ca, double cb);
     int m_winMin = 8;
     double m_winBiasSigma = 0.0;
     double m_winScaleSigma = 0.0;

@@ -633,7 +633,8 @@ CaTblImuEkf::WinSolveWalk()
     // --ekf5WindowThetaWalk run uses; v4 sat only in WinSolve and was never reached under it (DEV_PLAN_741, v4 result). Every 20th
     // full-window solve: solve the window on its own terms (no history prior) from its trajectory and from that trajectory's positions
     // reflected across the total-least-squares line through the window's anchors (headings stay the IMU's), and reflect the filter if
-    // the reflected cost is lower by more than chi2_1(0.999) = 10.83.
+    // the reflected cost is lower by more than the k-th test's threshold (v6: alpha spending, MirrorDecide; v5 used a flat
+    // chi2_1(0.999) = 10.83).
     if (m_mirOn && W >= m_winW && (++m_mirCount % 20) == 0)
     {
         std::vector<std::pair<double, double>> a;
@@ -735,8 +736,7 @@ CaTblImuEkf::WinSolveWalk()
         const double ca = lm(va);
         const double cb = lm(vb);
         usePrior = true;
-        ++m_mirTests;
-        if (std::isfinite(ca) && std::isfinite(cb) && ca - cb > 10.83) // chi2_1(0.999)
+        if (MirrorDecide(ca, cb)) // DD 79 v6: per-run alpha spending (MirrorDecide)
         {
             ++m_mirFlips;
             ReflectAcross(nx, ny, lc); // clears the window: its trajectory was the other root's

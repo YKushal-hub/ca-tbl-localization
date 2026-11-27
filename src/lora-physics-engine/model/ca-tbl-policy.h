@@ -1319,6 +1319,8 @@ class CaTblPolicy
     uint64_t GetPfCurvatureHolds() const { return m_pfCurvatureHolds; }
     uint64_t GetMirrorTests() const { return m_ekf5.MirrorTests(); } //!< DD 79
     uint64_t GetMirrorFlips() const { return m_ekf5.MirrorFlips(); } //!< DD 79
+    double GetMirrorMaxStat() const { return m_ekf5.MirrorMaxStat(); } //!< DD 79 v6 diagnostic
+    uint64_t GetMirrorOverFlat() const { return m_ekf5.MirrorOverFlat(); } //!< DD 79 v6 diagnostic
     double GetNisMean() const { return m_config.imuFilterEkf5 ? m_ekf5.NisMean() : m_ekf.NisMean(); }
     uint64_t GetTofRecalPairs() const { return m_recalPairs; }
     //! B2 --rssiCorrInflate: 868 MHz ranges inflated, and their mean variance factor.
