@@ -1907,6 +1907,7 @@ CaTblImuEkf::WinSolve()
             }
         }
     };
+    bool usePrior = true; // DD 79: the mirror test compares the window's own likelihood, without the history prior
     auto build = [&](const std::vector<double>& v) {
         std::fill(H.begin(), H.end(), 0.0);
         std::fill(g.begin(), g.end(), 0.0);
@@ -1997,7 +1998,7 @@ CaTblImuEkf::WinSolve()
                 add(w1, id, j1, 2, 1.0);
             }
         }
-        if (m_winPriorOn)
+        if (m_winPriorOn && usePrior)
         {
             const int kp = static_cast<int>(pmap.size());
             std::vector<double> dd(kp);
@@ -2180,6 +2181,120 @@ CaTblImuEkf::WinSolve()
     }
     ++m_winSolves;
     m_winLastRms = nres > 0 ? std::sqrt(c0 / nres) : 0.0;
+    // DD 79 --acquireMirrorTest (v4): a likelihood-ratio test of the window's trajectory against its reflection across the total-least-
+    // squares line through the window's anchors. Both are solved (Levenberg-Marquardt, as WinSolve) on the window's own terms -- ranges,
+    // IMU odometry with its stride and heading noise, magnetometer, fixes -- without the history prior (which carries the side the filter
+    // is on). Cost is a sum of squared whitened residuals, so the difference is a log-likelihood ratio times two: the filter's position
+    // is reflected only if the reflection is better by more than chi2_1(0.999) = 10.83. Run every 20th full-window solve.
+    if (m_mirOn && W >= m_winW && (++m_mirCount % 20) == 0)
+    {
+        std::vector<std::pair<double, double>> a;
+        for (const auto& c : m_win)
+        {
+            for (const auto& r : c.ranges)
+            {
+                bool seen = false;
+                for (const auto& q : a)
+                {
+                    seen = seen || std::hypot(q.first - r.ax, q.second - r.ay) < 1.0;
+                }
+                if (!seen)
+                {
+                    a.push_back({r.ax, r.ay});
+                }
+            }
+        }
+        if (a.size() < 2)
+        {
+            return;
+        }
+        double ax = 0.0, ay = 0.0;
+        for (const auto& q : a)
+        {
+            ax += q.first;
+            ay += q.second;
+        }
+        ax /= static_cast<double>(a.size());
+        ay /= static_cast<double>(a.size());
+        double sxx = 0.0, sxy = 0.0, syy = 0.0;
+        for (const auto& q : a)
+        {
+            sxx += (q.first - ax) * (q.first - ax);
+            sxy += (q.first - ax) * (q.second - ay);
+            syy += (q.second - ay) * (q.second - ay);
+        }
+        const double th = 0.5 * std::atan2(2.0 * sxy, sxx - syy);
+        const double nx = -std::sin(th), ny = std::cos(th); // the line's normal
+        const double lc = -(nx * ax + ny * ay);
+        auto lm = [&](std::vector<double>& v) {
+            double lambda = 1e-3;
+            build(v);
+            double c0 = cost;
+            for (int it = 0; std::isfinite(c0) && it < 20; ++it)
+            {
+                std::vector<double> A = H;
+                for (int i = 0; i < n; ++i)
+                {
+                    A[static_cast<size_t>(i) * n + i] += lambda * std::max(A[static_cast<size_t>(i) * n + i], 1e-9);
+                }
+                std::vector<double> dx(g);
+                if (!CholDense(A, n))
+                {
+                    lambda *= 10.0;
+                    continue;
+                }
+                CholSolve(A, n, dx);
+                std::vector<double> vn(v);
+                double maxStep = 0.0;
+                for (int i = 0; i < n; ++i)
+                {
+                    vn[i] -= dx[i];
+                    maxStep = std::max(maxStep, std::fabs(dx[i]));
+                }
+                std::vector<double> Hs = H, gs = g;
+                build(vn);
+                if (std::isfinite(cost) && cost < c0)
+                {
+                    v.swap(vn);
+                    c0 = cost;
+                    lambda = std::max(lambda / 10.0, 1e-9);
+                    if (maxStep < 1e-3)
+                    {
+                        break;
+                    }
+                }
+                else
+                {
+                    H.swap(Hs);
+                    g.swap(gs);
+                    lambda *= 10.0;
+                    if (lambda > 1e8)
+                    {
+                        break;
+                    }
+                }
+            }
+            return c0;
+        };
+        usePrior = false;
+        std::vector<double> va(x), vb(x);
+        for (int k = 0; k < W; ++k)
+        {
+            const double sd = nx * vb[2 * k] + ny * vb[2 * k + 1] + lc;
+            vb[2 * k] -= 2.0 * sd * nx;
+            vb[2 * k + 1] -= 2.0 * sd * ny;
+        }
+        const double ca = lm(va);
+        const double cb = lm(vb);
+        usePrior = true;
+        ++m_mirTests;
+        if (std::isfinite(ca) && std::isfinite(cb) && ca - cb > 10.83) // chi2_1(0.999)
+        {
+            ++m_mirFlips;
+            ReflectAcross(nx, ny, lc); // clears the window: its trajectory was the other root's
+        }
+    }
 }
+
 
 } // namespace ns3

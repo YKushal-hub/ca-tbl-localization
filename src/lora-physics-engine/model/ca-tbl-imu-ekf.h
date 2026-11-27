@@ -281,6 +281,10 @@ class CaTblImuEkf
     void SetWindowThetaWalk(bool on) { m_winWalk = on; }
     uint64_t WindowSolves() const { return m_winSolves; }
     uint64_t WindowFailures() const { return m_winFails; }
+    //! DD 79 --acquireMirrorTest (v4): every 20th full-window solve, a likelihood-ratio test against the reflected trajectory.
+    void SetMirrorTest(bool on) { m_mirOn = on; }
+    uint64_t MirrorTests() const { return m_mirTests; }
+    uint64_t MirrorFlips() const { return m_mirFlips; }
     double WindowLastRms() const { return m_winLastRms; }
     uint64_t IteratedUpdates() const { return m_iterUpdates; }
     uint64_t IteratedPasses() const { return m_iterPasses; }
@@ -376,6 +380,10 @@ class CaTblImuEkf
         bool solved = false;
     };
     int m_winW = 0;
+    bool m_mirOn = false;      //!< DD 79
+    uint64_t m_mirCount = 0;   //!< DD 79: full-window solves seen
+    uint64_t m_mirTests = 0;   //!< DD 79
+    uint64_t m_mirFlips = 0;   //!< DD 79
     int m_winMin = 8;
     double m_winBiasSigma = 0.0;
     double m_winScaleSigma = 0.0;

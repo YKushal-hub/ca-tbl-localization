@@ -1172,6 +1172,7 @@ CaTblPolicy::Initialize(double x0, double y0, double posStdM, double velStdMps)
         m_ekf5.SetWindow(m_config.ekf5Window, m_config.ekf5WindowMin, m_config.ekf5BiasSigma, m_config.ekf5ScaleSigma);
         m_ekf5.SetStateBounds(m_config.ekf5StateBoundsK, m_config.ekf5BiasSigma, m_config.ekf5ScaleSigma);
         m_ekf5.SetWindowThetaWalk(m_config.ekf5WindowThetaWalk); // DD 59
+        m_ekf5.SetMirrorTest(m_config.acquireMirrorTest); // DD 79
         m_ekf5.SetCoarsePosOnly(m_config.ekf5CoarsePosOnly); // DD 33
         m_ekf5HaveHeading = false;
     }
@@ -2090,25 +2091,11 @@ CaTblPolicy::StepImpl(double dt,
         m_magPending = false;
         if (m_config.imuFilterEkf5)
         {
-            if (m_config.acquireMirrorTest)
-            {
-                m_mtPx = FltX(); // DD 79: the previous posterior, before this cycle's prediction
-                m_mtPy = FltY();
-                m_mtTr = FltTracePos();
-                m_mtHavePost = true;
-            }
             Ekf5Predict(dt, true, m_imu[0], m_imu[1]);
             if (magNow)
             {
                 m_ekf5.FuseHeading(m_magZ, m_magVar); // --imuMagSigmaDeg
                 ++m_magFused;
-            }
-            if (m_config.acquireMirrorTest)
-            {
-                m_mtQx = FltX(); // DD 79: this cycle's prior
-                m_mtQy = FltY();
-                m_mtQtr = FltTracePos();
-                m_mtHavePrior = true;
             }
         }
         else
@@ -2852,10 +2839,6 @@ CaTblPolicy::StepImpl(double dt,
         m_ekf5.ReflectAcross(m_config.acquireHpA, m_config.acquireHpB, m_config.acquireHpC);
         ++m_hpReflects;
     }
-    if (m_config.acquireMirrorTest)
-    {
-        MirrorTestStep(meas); // DD 79
-    }
     // DD 34 --reacquireSigmaM: a filter this uncertain is lost, and the next range or two would be linearised into one
     // root of an ambiguous intersection and believed (REALISTIC-2's quiet shift: +/-23 m at 400 m off). Re-enter the
     // particle acquisition round the current estimate, whose cloud keeps every root until the ranges resolve them, and
@@ -3417,120 +3400,6 @@ CaTblPolicy::StepImpl(double dt,
     m_crossCheckFresh = false;
 
     return d;
-}
-
-
-// DD 79 --acquireMirrorTest (v3). Ranges from anchors on one line cannot tell a point from its reflection across that line; once the
-// filter is on the mirror side (REALISTIC-14 ROAD3 seed 2313: the camp's searchers below gateway 101, all anchors on x = -4000) it
-// stays there, confident (DIAG_MIRROR_2026-11-27). What separates the roots is the motion: on the true track the posterior step e
-// follows the filter's own IMU-predicted step d; on the mirror track it follows R d, d reflected across the line. Over the last 60
-// cycles with ranges (DD 21's window), S0 = sum |e - d|^2 / q and S1 = sum |e - R d|^2 / q, q the cycle's predicted position variance
-// per axis. If S1 is smaller than S0 by more than chi2_1(0.999) = 10.83, the position is reflected (ReflectAcross, as DD 29) and the
-// test rests 60 cycles. Motion along the line gives R d = d (no evidence); anchors off the line leave no range-consistent mirror, so
-// a correct track keeps S0 small. Only while the filter runs (not the particle cloud). v1 and v2 (a reflected particle cloud at the
-// hand-over) were rejected on development seeds: the lock forms after the hand-over.
-void
-CaTblPolicy::MirrorTestStep(const std::vector<CaTblRangeMeasurement>& meas)
-{
-    const int kWin = 60; // DD 21: the smoother's window, cycles
-    const bool prior = m_mtHavePrior;
-    m_mtHavePrior = false;
-    if (!prior || !m_mtHavePost || m_pfActive || meas.empty())
-    {
-        return;
-    }
-    MirrorCycle c;
-    c.ex = FltX() - m_mtPx;
-    c.ey = FltY() - m_mtPy;
-    c.dx = m_mtQx - m_mtPx;
-    c.dy = m_mtQy - m_mtPy;
-    c.q = std::max(1e-6, 0.5 * (m_mtQtr - m_mtTr));
-    for (const auto& m : meas)
-    {
-        bool seen = false;
-        for (const auto& a : c.anchors)
-        {
-            seen = seen || std::hypot(a.first - m.anchorX, a.second - m.anchorY) < 1.0;
-        }
-        if (!seen)
-        {
-            c.anchors.push_back({m.anchorX, m.anchorY});
-        }
-    }
-    m_mtWin.push_back(c);
-    while (static_cast<int>(m_mtWin.size()) > kWin)
-    {
-        m_mtWin.pop_front();
-    }
-    if (m_mtRest > 0)
-    {
-        --m_mtRest;
-        return;
-    }
-    if (static_cast<int>(m_mtWin.size()) < kWin)
-    {
-        return;
-    }
-    // The window's anchors and their total-least-squares line.
-    std::vector<std::pair<double, double>> a;
-    for (const auto& w : m_mtWin)
-    {
-        for (const auto& p : w.anchors)
-        {
-            bool seen = false;
-            for (const auto& q : a)
-            {
-                seen = seen || std::hypot(q.first - p.first, q.second - p.second) < 1.0;
-            }
-            if (!seen)
-            {
-                a.push_back(p);
-            }
-        }
-    }
-    if (a.size() < 2)
-    {
-        return;
-    }
-    double ax = 0.0, ay = 0.0;
-    for (const auto& p : a)
-    {
-        ax += p.first;
-        ay += p.second;
-    }
-    ax /= static_cast<double>(a.size());
-    ay /= static_cast<double>(a.size());
-    double sxx = 0.0, sxy = 0.0, syy = 0.0;
-    for (const auto& p : a)
-    {
-        sxx += (p.first - ax) * (p.first - ax);
-        sxy += (p.first - ax) * (p.second - ay);
-        syy += (p.second - ay) * (p.second - ay);
-    }
-    const double th = 0.5 * std::atan2(2.0 * sxy, sxx - syy);
-    const double ux = std::cos(th), uy = std::sin(th); // along the line
-    const double nx = -uy, ny = ux;                     // its normal
-    double s0 = 0.0, s1 = 0.0;
-    for (const auto& w : m_mtWin)
-    {
-        const double dn = w.dx * nx + w.dy * ny; // R d = d - 2 (d.n) n
-        const double rx = w.dx - 2.0 * dn * nx, ry = w.dy - 2.0 * dn * ny;
-        s0 += ((w.ex - w.dx) * (w.ex - w.dx) + (w.ey - w.dy) * (w.ey - w.dy)) / w.q;
-        s1 += ((w.ex - rx) * (w.ex - rx) + (w.ey - ry) * (w.ey - ry)) / w.q;
-    }
-    ++m_mtTests;
-    if (s0 - s1 > 10.83) // chi2_1(0.999)
-    {
-        // line: nx x + ny y - (nx ax + ny ay) = 0
-        if (E5())
-        {
-            m_ekf5.ReflectAcross(nx, ny, -(nx * ax + ny * ay));
-        }
-        ++m_mtFlips;
-        m_mtWin.clear();
-        m_mtRest = kWin;
-        m_mtHavePost = false;
-    }
 }
 
 } // namespace ns3

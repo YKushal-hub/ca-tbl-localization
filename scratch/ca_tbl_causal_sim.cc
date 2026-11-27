@@ -19575,12 +19575,12 @@ main(int argc, char* argv[])
                  "(Koch 2007). Gateways only: surveyed positions; no finder's true position is used.",
                  spec.acquireNegInfo);
     cmd.AddValue("acquireMirrorTest",
-                 "DD 79 (v3), with --acquireParticles. False (default): off. True: while the filter runs, its posterior steps over "
-                 "the last 60 cycles with ranges are compared with its own IMU-predicted steps and with their reflection across the "
-                 "total-least-squares line through the window's anchors; if the reflection fits better by more than chi2_1(0.999) = "
-                 "10.83 (in units of the filter's process variance), the position is reflected across that line. Why: anchors on one "
-                 "line (REALISTIC-14 ROAD3: the camp's searchers below gateway 101) leave a mirror root the ranges cannot reject; seed "
-                 "2313 locked on it and stayed 0.5-2.7 km off with SD < 8 m.",
+                 "DD 79 (v4), with --ekf5Window. False (default): off. True: every 20th full-window solve, the smoother solves its "
+                 "window twice on the window's own terms (ranges, IMU odometry, magnetometer, fixes; no history prior), from its "
+                 "trajectory and from that trajectory reflected across the total-least-squares line through the window's anchors, "
+                 "and reflects the filter if the reflection's cost is lower by more than chi2_1(0.999) = 10.83. Why: anchors on one "
+                 "line (REALISTIC-14 ROAD3: the camp's searchers below gateway 101) leave a mirror root the ranges cannot reject; "
+                 "seed 2313 locked on it and stayed 0.5-2.7 km off with SD < 8 m.",
                  spec.acquireMirrorTest);
     cmd.AddValue("acquireHandoverCurvature",
                  "N.58, with --acquireParticles. False (default): the cloud hands over to the filter once its largest SD "
@@ -24121,9 +24121,9 @@ main(int argc, char* argv[])
         spec.acquireHpB = -1.0;
         spec.acquireHpC = gwRidgeYArg * boxHalfM;
     }
-    if (spec.acquireMirrorTest && !spec.acquireParticles)
+    if (spec.acquireMirrorTest && !(g_ekf5Window > 0))
     {
-        std::cerr << "FATAL: --acquireMirrorTest needs --acquireParticles (it tests that cloud's handover)\n";
+        std::cerr << "FATAL: --acquireMirrorTest needs --ekf5Window (the test runs in the window smoother)\n";
         return 1;
     }
     if (spec.acquireHandoverCurvature && !spec.acquireParticles)
