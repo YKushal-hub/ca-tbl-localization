@@ -7571,7 +7571,7 @@ struct SpecOptions
     double acquireHpA = 0.0, acquireHpB = 0.0, acquireHpC = 0.0; //!< set in main() from the ridge
     //! N.58 --acquireHandoverCurvature: the cloud hands over only once every range is linearisable.
     bool acquireHandoverCurvature = false;
-    //! DD 79 --acquireMirrorTest (v7): the window smoother tests its trajectory against its reflection across the anchors' line.
+    //! DD 79 --acquireMirrorTest (v8): the window smoother tests its trajectory against its reflection across the anchors' line.
     bool acquireMirrorTest = false;
     //! B1 --relayNisInflate (scope 2026-10-17): relays scale P_B by their own running NIS before it widens a range.
     bool relayNisInflate = false;
@@ -18327,7 +18327,7 @@ RunArm(CaTblPolicyMode armMode,
             std::cout << "DD79 acquireMirrorTest (" << CaTblPolicyModeName(armMode) << "): tag-0 windows tested "
                       << policy.GetMirrorTests() << ", reflections applied " << policy.GetMirrorFlips()
                       << "; v6 diagnostics: largest statistic " << policy.GetMirrorMaxStat() << ", tests above flat 10.83 "
-                      << policy.GetMirrorOverFlat() << "; v7: skipped (ranges separate the sides) "
+                      << policy.GetMirrorOverFlat() << "; v8: skipped (ranges separate the sides) "
                       << policy.GetMirrorSkipNotAmbiguous() << ", voided (reflected solve not at the mirror root) "
                       << policy.GetMirrorVoidNotMirror() << "\n";
         }
@@ -19579,13 +19579,15 @@ main(int argc, char* argv[])
                  "(Koch 2007). Gateways only: surveyed positions; no finder's true position is used.",
                  spec.acquireNegInfo);
     cmd.AddValue("acquireMirrorTest",
-                 "DD 79 (v7), with --ekf5Window. False (default): off. True: every 20th full-window solve, the smoother solves its "
+                 "DD 79 (v8), with --ekf5Window. False (default): off. True: every 20th full-window solve, the smoother solves its "
                  "window twice on the window's own terms (ranges, IMU odometry, magnetometer, fixes; no history prior), from its "
-                 "trajectory and from that trajectory reflected across the total-least-squares line through the window's anchors, "
+                 "trajectory and from its joint mirror (positions and the searchers' effective positions reflected across a line "
+                 "through two window points), "
                  "and reflects the filter if the reflection's cost is lower by more than the k-th test's threshold: the chi2_1 "
-                 "quantile at tail 0.001*6/(pi^2 k^2), so a run's chance of any false reflection is at most 0.001. v7: the line is "
-                 "weighted by each anchor's range information; the test is skipped when reflecting the window changes its range "
-                 "cost by more than 10.83 (no ambiguity), and voided when the reflected solve does not reach the mirror root. "
+                 "quantile at tail 0.001*6/(pi^2 k^2), so a run's chance of any false reflection is at most 0.001. v8: the line is "
+                 "the one whose joint mirror has the smallest range + searcher-offset-prior cost; the test is skipped when that "
+                 "cost exceeds the window's by more than 10.83 (the ranges reject the mirror), and voided when the reflected solve "
+                 "does not reach the mirror root. "
                  "Why: anchors on one "
                  "line (REALISTIC-14 ROAD3: the camp's searchers below gateway 101) leave a mirror root the ranges cannot reject; "
                  "seed 2313 locked on it and stayed 0.5-2.7 km off with SD < 8 m.",

@@ -397,10 +397,11 @@ class CaTblImuEkf
     bool MirrorDecide(double ca, double cb);
     uint64_t m_mirSkipAmb = 0;  //!< DD 79 v7 diagnostic (C2)
     uint64_t m_mirVoidRoot = 0; //!< DD 79 v7 diagnostic (C3)
-    //! DD 79 v7 C1 + C2: the information-weighted TLS line through the window's anchors, and whether reflecting the window
-    //! trajectory x across it leaves the range cost within kGate1 (a genuine mirror ambiguity). False if fewer than 2 anchors.
+    //! DD 79 v8: the joint-mirror line (through two window points, fixed anchors or finder effective positions, minimising the
+    //! jointly reflected range + offset-prior cost J1), whether the mirror is not rejected (J1 <= J0 + kGate1), and the
+    //! reflected finder offsets vb starts from. False if no line exists.
     bool MirrorLine(const std::map<int, int>& fidx, int iC, const std::vector<double>& x, int W, double& nx, double& ny,
-                    double& lc, bool& ambiguous) const;
+                    double& lc, bool& ambiguous, std::vector<double>& offB) const;
     //! DD 79 v7 C3, then v6's MirrorDecide: reflect only if vb converged to the mirror root and the cost drop clears alpha_k.
     bool MirrorAccept(const std::vector<double>& va, const std::vector<double>& vb, int W, double nx, double ny, double lc,
                       double ca, double cb);

@@ -637,10 +637,11 @@ CaTblImuEkf::WinSolveWalk()
     // chi2_1(0.999) = 10.83).
     if (m_mirOn && W >= m_winW && (++m_mirCount % 20) == 0)
     {
-        // DD 79 v7: C1 information-weighted line and C2 ambiguity check (MirrorLine).
+        // DD 79 v8: joint-mirror line and one-sided C2' (MirrorLine).
         double nx = 0.0, ny = 0.0, lc = 0.0;
         bool ambiguous = false;
-        if (!MirrorLine(fidx, iC, x, W, nx, ny, lc, ambiguous))
+        std::vector<double> offB;
+        if (!MirrorLine(fidx, iC, x, W, nx, ny, lc, ambiguous, offB))
         {
             return;
         }
@@ -706,6 +707,10 @@ CaTblImuEkf::WinSolveWalk()
             const double sd = nx * vb[2 * k] + ny * vb[2 * k + 1] + lc;
             vb[2 * k] -= 2.0 * sd * nx;
             vb[2 * k + 1] -= 2.0 * sd * ny;
+        }
+        for (size_t i = 0; i < offB.size(); ++i) // DD 79 v8: the finders' effective positions are reflected too
+        {
+            vb[iC + i] = offB[i];
         }
         const double ca = lm(va);
         const double cb = lm(vb);
