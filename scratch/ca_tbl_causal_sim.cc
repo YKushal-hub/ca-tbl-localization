@@ -7571,7 +7571,7 @@ struct SpecOptions
     double acquireHpA = 0.0, acquireHpB = 0.0, acquireHpC = 0.0; //!< set in main() from the ridge
     //! N.58 --acquireHandoverCurvature: the cloud hands over only once every range is linearisable.
     bool acquireHandoverCurvature = false;
-    //! DD 79 --acquireMirrorTest (v9): the window smoother tests its trajectory against its reflection across the anchors' line.
+    //! DD 79 --acquireMirrorTest (v10): the window smoother tests its trajectory against its reflection across the anchors' line.
     bool acquireMirrorTest = false;
     //! B1 --relayNisInflate (scope 2026-10-17): relays scale P_B by their own running NIS before it widens a range.
     bool relayNisInflate = false;
@@ -19580,7 +19580,7 @@ main(int argc, char* argv[])
                  "(Koch 2007). Gateways only: surveyed positions; no finder's true position is used.",
                  spec.acquireNegInfo);
     cmd.AddValue("acquireMirrorTest",
-                 "DD 79 (v9), with --ekf5Window. False (default): off. True: every 20th full-window solve, the smoother solves its "
+                 "DD 79 (v10), with --ekf5Window. False (default): off. True: every 20th full-window solve, the smoother solves its "
                  "window twice on the window's own terms (ranges, IMU odometry, magnetometer, fixes; no history prior), from its "
                  "trajectory and from its joint mirror (positions and the searchers' effective positions reflected across a line "
                  "through two window points), "

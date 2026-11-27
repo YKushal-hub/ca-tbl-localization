@@ -2102,15 +2102,10 @@ CaTblImuEkf::WinSolve()
     std::vector<double> H(static_cast<size_t>(n) * n), g(n);
     double cost = 0.0;
     int nres = 0;
-    double mcost = 0.0; // DD 79 v9 C4: the motion terms' share of cost (odometry incl. dwell, heading walk, magnetometer)
-    bool inMot = false;
+    bool motOnly = false; // DD 79 v10 C4: build() evaluates only the motion terms (odometry incl. dwell, heading walk, magnetometer)
     auto add = [&](double res, const int* id, const double* jac, int m, double var) {
         const double w = 1.0 / var;
         cost += res * res * w;
-        if (inMot)
-        {
-            mcost += res * res * w; // DD 79 v9 C4
-        }
         ++nres;
         for (int a = 0; a < m; ++a)
         {
@@ -2127,13 +2122,11 @@ CaTblImuEkf::WinSolve()
         std::fill(g.begin(), g.end(), 0.0);
         cost = 0.0;
         nres = 0;
-        mcost = 0.0;
         const double th0 = v[iT], b = v[iB], s = v[iS];
         for (int k = 0; k < W; ++k)
         {
             const WinCycle& c = m_win[k];
             const double thk = th0 + b * tau[k];
-            inMot = true; // DD 79 v9: odometry and magnetometer (below) are motion terms
             if (k > 0)
             {
                 if (c.dwell)
@@ -2165,7 +2158,7 @@ CaTblImuEkf::WinSolve()
                     }
                 }
             }
-            inMot = false;
+            if (!motOnly) // DD 79 v10: ranges are not motion terms
             for (const auto& r : c.ranges)
             {
                 double qx = r.ax, qy = r.ay;
@@ -2192,7 +2185,6 @@ CaTblImuEkf::WinSolve()
                     add(rho - r.r, id, jac, 2, r.var);
                 }
             }
-            inMot = true;
             if (c.hasMag && c.magR > 0.0)
             {
                 double nu = thk - c.magZ;
@@ -2201,7 +2193,7 @@ CaTblImuEkf::WinSolve()
                 const double jac[2] = {1.0, tau[k]};
                 add(nu, id, jac, 2, c.magR);
             }
-            inMot = false;
+            if (!motOnly) // DD 79 v10: fixes are not motion terms
             for (const auto& f : c.fixes)
             {
                 // A 2-D fix with covariance R: whiten by R's Cholesky factor (lower, l00 l10 l11).
@@ -2238,19 +2230,19 @@ CaTblImuEkf::WinSolve()
                 cost += dd[i] * Ld + 2.0 * m_winPriorBeta[i] * dd[i];
             }
         }
-        if (m_winBiasSigma > 0.0)
+        if (!motOnly && m_winBiasSigma > 0.0)
         {
             const int id[1] = {iB};
             const double jac[1] = {1.0};
             add(b, id, jac, 1, m_winBiasSigma * m_winBiasSigma);
         }
-        if (m_winScaleSigma > 0.0)
+        if (!motOnly && m_winScaleSigma > 0.0)
         {
             const int id[1] = {iS};
             const double jac[1] = {1.0};
             add(s, id, jac, 1, m_winScaleSigma * m_winScaleSigma);
         }
-        for (int f = 0; f < F; ++f)
+        for (int f = 0; !motOnly && f < F; ++f) // DD 79 v10: the offset prior is not a motion term
         {
             for (int ax = 0; ax < 2; ++ax)
             {
@@ -2485,10 +2477,12 @@ CaTblImuEkf::WinSolve()
         }
         const double ca = lm(va);
         const double cb = lm(vb);
-        build(va); // DD 79 v9 C4: motion terms at each solution (still without the history prior)
-        const double ma = mcost;
+        motOnly = true; // DD 79 v9/v10 C4: motion terms at each solution (history prior already off)
+        build(va);
+        const double ma = cost;
         build(vb);
-        const double mb = mcost;
+        const double mb = cost;
+        motOnly = false;
         usePrior = true;
         if (MirrorAccept(va, vb, W, nx, ny, lc, ca, cb, ma, mb)) // DD 79 v7: C3, then v6's alpha spending
         {
