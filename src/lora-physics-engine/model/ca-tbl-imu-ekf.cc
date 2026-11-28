@@ -498,19 +498,19 @@ CaTblImuEkf::MirrorDecide(double ca, double cb)
     }
     const double stat = ca - cb;
     m_mirMaxStat = std::max(m_mirMaxStat, stat);
-    if (stat > 10.83) // v5's flat chi2_1(0.999), diagnostic count only
+    if (stat > 10.83) // v5's flat chi2_1(0.999), diagnostic count only; row CHI2-1-999
     {
         ++m_mirOverFlat;
     }
     const double k = static_cast<double>(m_mirTests);
-    const double alphaK = 0.001 * 6.0 / (M_PI * M_PI * k * k); // alpha 0.001 = kGate1's tail; 6/pi^2 exact
-    // chi2_1 upper tail at x is erfc(sqrt(x / 2)), decreasing in x: bisect for the quantile.
-    double lo = 0.0;
-    double hi = 400.0; // erfc(sqrt(200)) ~ 1e-88, far below any alphaK reached in a run
-    for (int it = 0; it < 200; ++it)
+    const double alphaK = 0.001 * 6.0 / (M_PI * M_PI * k * k); // alpha 0.001 = kGate1's tail; 6/pi^2 exact; rows MIR-ALPHA, MIR-SPEND
+    // chi2_1 upper tail at x is erfc(sqrt(x / 2)), decreasing in x: bisect for the quantile. Row CHI2-SF.
+    double lo = 0.0; // row MIR-BISECT
+    double hi = 400.0; // erfc(sqrt(200)) ~ 1e-88, far below any alphaK reached in a run; row MIR-BISECT
+    for (int it = 0; it < 200; ++it) // row MIR-BISECT
     {
-        const double mid = 0.5 * (lo + hi);
-        if (std::erfc(std::sqrt(0.5 * mid)) > alphaK)
+        const double mid = 0.5 * (lo + hi); // row MIR-BISECT
+        if (std::erfc(std::sqrt(0.5 * mid)) > alphaK) // row CHI2-SF
         {
             lo = mid;
         }
@@ -534,7 +534,7 @@ bool
 CaTblImuEkf::MirrorLine(const std::map<int, int>& fidx, int iC, const std::vector<double>& x, int W, double& nx, double& ny,
                         double& lc, bool& ambiguous, std::vector<double>& offB) const
 {
-    const double cv = m_consVar > 0.0 ? m_consVar : 4.0; // as the window's offset prior (WinSolve build)
+    const double cv = m_consVar > 0.0 ? m_consVar : 4.0; // as the window's offset prior (WinSolve build); row MIR-CONSVAR
     const int F = static_cast<int>(fidx.size());
     std::vector<std::array<double, 3>> fm(F, {0.0, 0.0, 0.0}); // per finder: sum reported x, sum reported y, count
     std::vector<std::array<double, 2>> pts;                    // fixed anchors (merged), then finder effective positions
@@ -556,7 +556,7 @@ CaTblImuEkf::MirrorLine(const std::map<int, int>& fidx, int iC, const std::vecto
             bool seen = false;
             for (const auto& q : pts)
             {
-                if (std::hypot(q[0] - r.ax, q[1] - r.ay) < 1.0)
+                if (std::hypot(q[0] - r.ax, q[1] - r.ay) < 1.0) // row MIR-MERGE
                 {
                     seen = true;
                     break;
@@ -634,7 +634,7 @@ CaTblImuEkf::MirrorLine(const std::map<int, int>& fidx, int iC, const std::vecto
         {
             const double ux = pts[j][0] - pts[i][0], uy = pts[j][1] - pts[i][1];
             const double len = std::hypot(ux, uy);
-            if (!(len >= 1.0)) // v7's 1 m merge
+            if (!(len >= 1.0)) // v7's 1 m merge; row MIR-MERGE
             {
                 continue;
             }
@@ -654,7 +654,7 @@ CaTblImuEkf::MirrorLine(const std::map<int, int>& fidx, int iC, const std::vecto
     {
         return false;
     }
-    ambiguous = !(J1 > J0 + 10.83); // C2' one-sided; kGate1, chi2_1(0.999)
+    ambiguous = !(J1 > J0 + 10.83); // C2' one-sided; kGate1, chi2_1(0.999); row CHI2-1-999
     return true;
 }
 
@@ -2398,7 +2398,7 @@ CaTblImuEkf::WinSolve()
     // is on). Cost is a sum of squared whitened residuals, so the difference is a log-likelihood ratio times two: the filter's position
     // is reflected only if the reflection is better by more than the k-th test's threshold (v6: alpha spending, MirrorDecide;
     // v4/v5 used a flat chi2_1(0.999) = 10.83). Run every 20th full-window solve.
-    if (m_mirOn && W >= m_winW && (++m_mirCount % 20) == 0)
+    if (m_mirOn && W >= m_winW && (++m_mirCount % 20) == 0) // row MIR-STRIDE
     {
         // DD 79 v8: joint-mirror line and one-sided C2' (MirrorLine).
         double nx = 0.0, ny = 0.0, lc = 0.0;
@@ -2414,20 +2414,20 @@ CaTblImuEkf::WinSolve()
             return;
         }
         auto lm = [&](std::vector<double>& v) {
-            double lambda = 1e-3;
+            double lambda = 1e-3; // row MIR-LM
             build(v);
             double c0 = cost;
-            for (int it = 0; std::isfinite(c0) && it < 20; ++it)
+            for (int it = 0; std::isfinite(c0) && it < 20; ++it) // row MIR-LM
             {
                 std::vector<double> A = H;
                 for (int i = 0; i < n; ++i)
                 {
-                    A[static_cast<size_t>(i) * n + i] += lambda * std::max(A[static_cast<size_t>(i) * n + i], 1e-9);
+                    A[static_cast<size_t>(i) * n + i] += lambda * std::max(A[static_cast<size_t>(i) * n + i], 1e-9); // row MIR-LM
                 }
                 std::vector<double> dx(g);
                 if (!CholDense(A, n))
                 {
-                    lambda *= 10.0;
+                    lambda *= 10.0; // row MIR-LM
                     continue;
                 }
                 CholSolve(A, n, dx);
@@ -2444,8 +2444,8 @@ CaTblImuEkf::WinSolve()
                 {
                     v.swap(vn);
                     c0 = cost;
-                    lambda = std::max(lambda / 10.0, 1e-9);
-                    if (maxStep < 1e-3)
+                    lambda = std::max(lambda / 10.0, 1e-9); // row MIR-LM
+                    if (maxStep < 1e-3) // row MIR-LM
                     {
                         break;
                     }
@@ -2454,8 +2454,8 @@ CaTblImuEkf::WinSolve()
                 {
                     H.swap(Hs);
                     g.swap(gs);
-                    lambda *= 10.0;
-                    if (lambda > 1e8)
+                    lambda *= 10.0; // row MIR-LM
+                    if (lambda > 1e8) // row MIR-LM
                     {
                         break;
                     }

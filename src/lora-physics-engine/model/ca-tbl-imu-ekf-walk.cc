@@ -638,7 +638,7 @@ CaTblImuEkf::WinSolveWalk()
     // reflected across the total-least-squares line through the window's anchors (headings stay the IMU's), and reflect the filter if
     // the reflected cost is lower by more than the k-th test's threshold (v6: alpha spending, MirrorDecide; v5 used a flat
     // chi2_1(0.999) = 10.83).
-    if (m_mirOn && W >= m_winW && (++m_mirCount % 20) == 0)
+    if (m_mirOn && W >= m_winW && (++m_mirCount % 20) == 0) // row MIR-STRIDE
     {
         // DD 79 v8: joint-mirror line and one-sided C2' (MirrorLine).
         double nx = 0.0, ny = 0.0, lc = 0.0;
@@ -654,20 +654,20 @@ CaTblImuEkf::WinSolveWalk()
             return;
         }
         auto lm = [&](std::vector<double>& v) {
-            double lam = 1e-3;
+            double lam = 1e-3; // row MIR-LM
             build(v);
             double cc = cost;
-            for (int it = 0; std::isfinite(cc) && it < 20; ++it)
+            for (int it = 0; std::isfinite(cc) && it < 20; ++it) // row MIR-LM
             {
                 std::vector<double> A = H;
                 for (int i = 0; i < n; ++i)
                 {
-                    A[static_cast<size_t>(i) * n + i] += lam * std::max(A[static_cast<size_t>(i) * n + i], 1e-9);
+                    A[static_cast<size_t>(i) * n + i] += lam * std::max(A[static_cast<size_t>(i) * n + i], 1e-9); // row MIR-LM
                 }
                 std::vector<double> dx(g);
                 if (!CholDense(A, n))
                 {
-                    lam *= 10.0;
+                    lam *= 10.0; // row MIR-LM
                     continue;
                 }
                 CholSolve(A, n, dx);
@@ -684,8 +684,8 @@ CaTblImuEkf::WinSolveWalk()
                 {
                     v.swap(vn);
                     cc = cost;
-                    lam = std::max(lam / 10.0, 1e-9);
-                    if (maxStep < 1e-3)
+                    lam = std::max(lam / 10.0, 1e-9); // row MIR-LM
+                    if (maxStep < 1e-3) // row MIR-LM
                     {
                         break;
                     }
@@ -694,8 +694,8 @@ CaTblImuEkf::WinSolveWalk()
                 {
                     H.swap(Hs);
                     g.swap(gs);
-                    lam *= 10.0;
-                    if (lam > 1e8)
+                    lam *= 10.0; // row MIR-LM
+                    if (lam > 1e8) // row MIR-LM
                     {
                         break;
                     }
