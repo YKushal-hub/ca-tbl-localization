@@ -58,3 +58,37 @@ any paired comparison with REALISTIC-14 (other seeds).
 **Abort / completeness.** Every one of the 738 runs exits 0 under one clean build stamp; no cell or seed is dropped or chosen. A run that fails
 is re-run unchanged (the script resumes against its manifest). If C: falls below 1000 MB free the script stops, and it resumes after space is
 freed. DD 79 enters the preset only if the owner decides after this result. A Result section is appended here after the run, whatever it says.
+
+## Result (appended after the run, 2026-11-29)
+
+**Run.** Launched 2026-11-28T19:50:16Z from 82eab7acb (stamp `dirty 0`), done 2026-11-29T03:25:27Z (7 h 35 min). All 738 runs exited 0, one
+build stamp, no run re-run, no stop for disk. Output in `~/catbl_work/campaigns/mirror1` (14 GB; manifest `build.sha256` SHA-256 de910056...).
+Full analysis output copied unchanged to `report/MIRROR1_RESULT.md` (SHA-256 5b72d74f..., written by `scripts/mirror1_analyse.py` at this
+commit's parent).
+
+**Verdict: PASS WITH BENEFIT.**
+
+- **I holds.** In all nine cells, seed 3101: the 807f55b26 simulator, the new one with the flag absent, and the new one with it false give
+  identical output files (274-524 files per cell).
+- **R holds.** Ours tests 952-2358 windows per cell; no DD79 line missing.
+- **P1 holds.** Locked at 300 s, ROAD-type cells pooled, off -> on: ours 7 -> 0, threshold 6 -> 1, 2.4 GHz only 17 -> 2.
+- **P2 holds.** Largest 95 % upper bound of on - off time to reach over the 27 judged cell-design pairs: +1 s (2.4 GHz only, CREW10). Cells
+  where the test never changed a run (CLUS3, ROAD3MUL, CLUS3MUL for the judged designs) give +0 [+0, +0].
+- **P3 holds.** Seeds worse / better by more than 120 s: ours 0 / 8, threshold 0 / 9, 2.4 GHz only 0 / 21.
+- **B holds.** Ours, ROAD-type cells pooled, 240 paired runs: -92.9 s [-162.4, -34.4].
+
+**Reported, no prediction:**
+- **Reflections of correct tracks.** 71 of 1800 policy-runs reflected at least once. 2 of them reflected a correct track (off error under 50 m
+  at the first trace difference): ROAD1 s3115 2.4 GHz only (45 -> 9 m; time to reach 1678 -> 1542 s) and RAND3 s3137 Poucet (4 -> 4 m;
+  2150 -> 1488 s). The design bound is at most 1.80 expected. 2 is above that number, but a Poisson count with mean 1.80 is 2 or more with
+  probability 0.54, so this is not evidence against the bound. Neither of the two slowed the searchers.
+- **Late reflections that did not help.** In some runs ours reflected late (t > 3800 s) on a track already wrong by about 1 km, and no searcher
+  arrived either way, e.g. ROAD3 s3126 (5 reflections, 1010 -> 453 m, 4200 -> 4200 s) and ROAD1/ROAD3/CREW10 s3101.
+- **Error > 200 m at 300 s.** Unchanged where the cause is not the camp-line mirror: ROAD1 2 -> 2 for ours, RAND3 2 -> 2, 868 MHz only in
+  every cell.
+- **868 MHz only.** The test never changed a run (+0 in every cell). **Poucet fusion.** Never later; CREW10 -234 s [-518, -10].
+- **Ours against the threshold.** ROAD3F4 moves from -4 s [-14, +6] off to +74 s [-12, +236] on: the threshold gains more from the test than
+  ours does in that cell. Not a judged comparison.
+
+**Not changed by this result.** The switch stays off by default. Whether it enters the preset is the owner's decision. The "Not covered" list
+above still applies.
