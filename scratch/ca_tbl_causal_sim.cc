@@ -7571,6 +7571,8 @@ struct SpecOptions
     double acquireHpA = 0.0, acquireHpB = 0.0, acquireHpC = 0.0; //!< set in main() from the ridge
     //! N.58 --acquireHandoverCurvature: the cloud hands over only once every range is linearisable.
     bool acquireHandoverCurvature = false;
+    //! DD 79 --acquireMirrorTest (v10): the window smoother tests its trajectory against its reflection across the anchors' line.
+    bool acquireMirrorTest = false;
     //! B1 --relayNisInflate (scope 2026-10-17): relays scale P_B by their own running NIS before it widens a range.
     bool relayNisInflate = false;
     //! B2 --rssiCorrInflate (scope 2026-10-17).
@@ -8322,6 +8324,7 @@ RunArm(CaTblPolicyMode armMode,
     pcfg.tofRecal = spec.tofRecal;                   // --- C2 --- (false by default: off)
     pcfg.acquireNegInfo = spec.acquireNegInfo;       // --- C1 --- (false by default: off)
     pcfg.acquireHandoverCurvature = spec.acquireHandoverCurvature; // N.58 (false by default: off)
+    pcfg.acquireMirrorTest = spec.acquireMirrorTest; // DD 79 (false by default: off)
     pcfg.relayNisInflate = spec.relayNisInflate;     // --- B1 --- (false by default: off)
     pcfg.rssiCorrInflate = spec.rssiCorrInflate;     // --- B2 --- (false by default: off)
     pcfg.acquireParticleCount = g_acquireParticleCount; // DD 70
@@ -18319,6 +18322,16 @@ RunArm(CaTblPolicyMode armMode,
             std::cout << "    N.58 acquireHandoverCurvature (" << CaTblPolicyModeName(armMode) << "): cycles the curvature guard kept the cloud "
                       << policy.GetPfCurvatureHolds() << "\n";
         }
+        if (spec.acquireMirrorTest)
+        {
+            std::cout << "DD79 acquireMirrorTest (" << CaTblPolicyModeName(armMode) << "): tag-0 windows tested "
+                      << policy.GetMirrorTests() << ", reflections applied " << policy.GetMirrorFlips()
+                      << "; v6 diagnostics: largest statistic " << policy.GetMirrorMaxStat() << ", tests above flat 10.83 "
+                      << policy.GetMirrorOverFlat() << "; v8: skipped (ranges separate the sides) "
+                      << policy.GetMirrorSkipNotAmbiguous() << ", voided (reflected solve not at the mirror root) "
+                      << policy.GetMirrorVoidNotMirror() << "; v9: blocked (no motion evidence) "
+                      << policy.GetMirrorBlockNoMotion() << "\n";
+        }
         if (spec.oracleTrigger)
         {
             uint64_t subjOracle = 0;
@@ -19568,6 +19581,21 @@ main(int argc, char* argv[])
                  "2.4 GHz 328 m, sigma 9.1 dB) -- the non-detection evidence a range-only filter otherwise discards "
                  "(Koch 2007). Gateways only: surveyed positions; no finder's true position is used.",
                  spec.acquireNegInfo);
+    cmd.AddValue("acquireMirrorTest",
+                 "DD 79 (v10), with --ekf5Window. False (default): off. True: every 20th full-window solve, the smoother solves its "
+                 "window twice on the window's own terms (ranges, IMU odometry, magnetometer, fixes; no history prior), from its "
+                 "trajectory and from its joint mirror (positions and the searchers' effective positions reflected across a line "
+                 "through two window points), "
+                 "and reflects the filter if the reflection's cost is lower by more than the k-th test's threshold: the chi2_1 "
+                 "quantile at tail 0.001*6/(pi^2 k^2), so a run's chance of any false reflection is at most 0.001. v8: the line is "
+                 "the one whose joint mirror has the smallest range + searcher-offset-prior cost; the test is skipped when that "
+                 "cost exceeds the window's by more than 10.83 (the ranges reject the mirror), and voided when the reflected solve "
+                 "does not reach the mirror root. v9: a reflection also needs the motion terms alone (odometry, heading walk, "
+                 "magnetometer) to drop by the same threshold, since only motion separates the two sides of a range mirror. "
+                 "Why: anchors on one "
+                 "line (REALISTIC-14 ROAD3: the camp's searchers below gateway 101) leave a mirror root the ranges cannot reject; "
+                 "seed 2313 locked on it and stayed 0.5-2.7 km off with SD < 8 m.",
+                 spec.acquireMirrorTest);
     cmd.AddValue("acquireHandoverCurvature",
                  "N.58, with --acquireParticles. False (default): the cloud hands over to the filter once its largest SD "
                  "is under a quarter of the cycle's MEDIAN range, which km-long 868 MHz ranges dominate. True: also only "
@@ -24113,6 +24141,11 @@ main(int argc, char* argv[])
         spec.acquireHpA = 0.0; // allowed: -y + ridgeY >= 0, the work sites' side
         spec.acquireHpB = -1.0;
         spec.acquireHpC = gwRidgeYArg * boxHalfM;
+    }
+    if (spec.acquireMirrorTest && !(g_ekf5Window > 0))
+    {
+        std::cerr << "FATAL: --acquireMirrorTest needs --ekf5Window (the test runs in the window smoother)\n";
+        return 1;
     }
     if (spec.acquireHandoverCurvature && !spec.acquireParticles)
     {

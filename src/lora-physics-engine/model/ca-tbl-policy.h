@@ -606,6 +606,9 @@ struct CaTblPolicyConfig
     bool benefitNisInflate = false;
     bool acquireNegInfo;          //!< C1 --acquireNegInfo: silent addressed gateways down-weight the acquisition particles
     bool acquireHandoverCurvature; //!< N.58 --acquireHandoverCurvature: hand over only once every range is linearisable
+    //! DD 79 --acquireMirrorTest (v4): the 60-cycle smoother tests its trajectory against the reflection across its anchors'
+    //! line by a likelihood ratio (chi2_1(0.999)) every 20th full-window solve. Needs --ekf5Window. False (default): off.
+    bool acquireMirrorTest = false;
     double negR50M[3];            //!< C1: per tier, the range at which a link works half the time (engine-fitted)
     double negSigmaDb;            //!< C1: the margin spread of that delivery curve
     bool relayNisInflate;         //!< B1 --relayNisInflate: the filter tracks its NIS so relays can scale P_B by it
@@ -1314,6 +1317,13 @@ class CaTblPolicy
     double GetTofRecalBias() const { return m_recalBias; }
     //! B1 --relayNisInflate: this filter's running NIS mean (1.0 until it has updates or when off).
     uint64_t GetPfCurvatureHolds() const { return m_pfCurvatureHolds; }
+    uint64_t GetMirrorTests() const { return m_ekf5.MirrorTests(); } //!< DD 79
+    uint64_t GetMirrorFlips() const { return m_ekf5.MirrorFlips(); } //!< DD 79
+    double GetMirrorMaxStat() const { return m_ekf5.MirrorMaxStat(); } //!< DD 79 v6 diagnostic
+    uint64_t GetMirrorOverFlat() const { return m_ekf5.MirrorOverFlat(); } //!< DD 79 v6 diagnostic
+    uint64_t GetMirrorSkipNotAmbiguous() const { return m_ekf5.MirrorSkipNotAmbiguous(); } //!< DD 79 v7 diagnostic
+    uint64_t GetMirrorVoidNotMirror() const { return m_ekf5.MirrorVoidNotMirror(); }       //!< DD 79 v7 diagnostic
+    uint64_t GetMirrorBlockNoMotion() const { return m_ekf5.MirrorBlockNoMotion(); }       //!< DD 79 v9 diagnostic
     double GetNisMean() const { return m_config.imuFilterEkf5 ? m_ekf5.NisMean() : m_ekf.NisMean(); }
     uint64_t GetTofRecalPairs() const { return m_recalPairs; }
     //! B2 --rssiCorrInflate: 868 MHz ranges inflated, and their mean variance factor.

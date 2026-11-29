@@ -485,6 +485,214 @@ CaTblImuEkf::SetPositionCov(double x, double y, double pxx, double pxy, double p
     SnapshotPrior();
 }
 
+// DD 79 v6 (DEV_PLAN_741, v6): per-run alpha spending for the mirror test. The k-th test of a filter instance uses the chi2_1
+// quantile at upper tail alpha_k = alpha * 6 / (pi^2 k^2). The weights sum to 1 (Basel series), so by Boole's inequality the chance
+// of any false reflection in a run is at most alpha, whatever the run length. alpha = 0.001 is v4/v5's tail (kGate1's chi2_1(0.999)).
+bool
+CaTblImuEkf::MirrorDecide(double ca, double cb)
+{
+    ++m_mirTests;
+    if (!std::isfinite(ca) || !std::isfinite(cb))
+    {
+        return false;
+    }
+    const double stat = ca - cb;
+    m_mirMaxStat = std::max(m_mirMaxStat, stat);
+    if (stat > 10.83) // v5's flat chi2_1(0.999), diagnostic count only; row CHI2-1-999
+    {
+        ++m_mirOverFlat;
+    }
+    const double k = static_cast<double>(m_mirTests);
+    const double alphaK = 0.001 * 6.0 / (M_PI * M_PI * k * k); // alpha 0.001 = kGate1's tail; 6/pi^2 exact; rows MIR-ALPHA, MIR-SPEND
+    // chi2_1 upper tail at x is erfc(sqrt(x / 2)), decreasing in x: bisect for the quantile. Row CHI2-SF.
+    double lo = 0.0; // row MIR-BISECT
+    double hi = 400.0; // erfc(sqrt(200)) ~ 1e-88, far below any alphaK reached in a run; row MIR-BISECT
+    for (int it = 0; it < 200; ++it) // row MIR-BISECT
+    {
+        const double mid = 0.5 * (lo + hi); // row MIR-BISECT
+        if (std::erfc(std::sqrt(0.5 * mid)) > alphaK) // row CHI2-SF
+        {
+            lo = mid;
+        }
+        else
+        {
+            hi = mid;
+        }
+    }
+    m_mirThr = hi; // DD 79 v9: C4 applies the same k-th threshold
+    return stat > hi;
+}
+
+// DD 79 v8 (DEV_PLAN_741, v8): the joint mirror. Window points are the fixed anchors (1 m merge) and, per finder, its mean
+// reported position in the window plus its solved offset (its effective position). For each line through two points at least 1 m
+// apart, the window solution x is reflected jointly: every position, and each finder's offset replaced so that its effective
+// position is reflected; fixed anchors stay. J = whitened squared range residuals + the finders' offset prior |offset|^2 / consVar
+// (the window's own prior term). The line chosen is the one with the smallest J1. C2' (one-sided): the test runs unless
+// J1 > J0 + kGate1 = chi2_1(0.999) = 10.83, i.e. unless the ranges already reject the mirror. offB returns the reflected offsets
+// (indexed as fidx; offsets of finders with no range in the window are kept), from which vb starts.
+bool
+CaTblImuEkf::MirrorLine(const std::map<int, int>& fidx, int iC, const std::vector<double>& x, int W, double& nx, double& ny,
+                        double& lc, bool& ambiguous, std::vector<double>& offB) const
+{
+    const double cv = m_consVar > 0.0 ? m_consVar : 4.0; // as the window's offset prior (WinSolve build); row MIR-CONSVAR
+    const int F = static_cast<int>(fidx.size());
+    std::vector<std::array<double, 3>> fm(F, {0.0, 0.0, 0.0}); // per finder: sum reported x, sum reported y, count
+    std::vector<std::array<double, 2>> pts;                    // fixed anchors (merged), then finder effective positions
+    for (const auto& c : m_win)
+    {
+        for (const auto& r : c.ranges)
+        {
+            if (r.finder >= 0)
+            {
+                const auto it = fidx.find(r.finder);
+                if (it != fidx.end())
+                {
+                    fm[it->second][0] += r.ax;
+                    fm[it->second][1] += r.ay;
+                    fm[it->second][2] += 1.0;
+                }
+                continue;
+            }
+            bool seen = false;
+            for (const auto& q : pts)
+            {
+                if (std::hypot(q[0] - r.ax, q[1] - r.ay) < 1.0) // row MIR-MERGE
+                {
+                    seen = true;
+                    break;
+                }
+            }
+            if (!seen)
+            {
+                pts.push_back({r.ax, r.ay});
+            }
+        }
+    }
+    for (int f = 0; f < F; ++f)
+    {
+        if (fm[f][2] > 0.0)
+        {
+            pts.push_back({fm[f][0] / fm[f][2] + x[iC + 2 * f], fm[f][1] / fm[f][2] + x[iC + 2 * f + 1]});
+        }
+    }
+    const int Wn = std::min(W, static_cast<int>(m_win.size()));
+    // J of x reflected across the line (mx, my, ml) (refl false: x itself). off receives the offsets used.
+    auto J = [&](bool refl, double mx, double my, double ml, std::vector<double>& off) {
+        off.assign(2 * F, 0.0);
+        double cost = 0.0;
+        for (int f = 0; f < F; ++f)
+        {
+            off[2 * f] = x[iC + 2 * f];
+            off[2 * f + 1] = x[iC + 2 * f + 1];
+            if (refl && fm[f][2] > 0.0)
+            {
+                const double ax = fm[f][0] / fm[f][2], ay = fm[f][1] / fm[f][2];
+                const double ex = ax + off[2 * f], ey = ay + off[2 * f + 1];
+                const double sd = mx * ex + my * ey + ml;
+                off[2 * f] = ex - 2.0 * sd * mx - ax;
+                off[2 * f + 1] = ey - 2.0 * sd * my - ay;
+            }
+            cost += (off[2 * f] * off[2 * f] + off[2 * f + 1] * off[2 * f + 1]) / cv;
+        }
+        for (int k = 0; k < Wn; ++k)
+        {
+            double px = x[2 * k], py = x[2 * k + 1];
+            if (refl)
+            {
+                const double sd = mx * px + my * py + ml;
+                px -= 2.0 * sd * mx;
+                py -= 2.0 * sd * my;
+            }
+            for (const auto& r : m_win[k].ranges)
+            {
+                if (!(r.var > 0.0))
+                {
+                    continue;
+                }
+                double qx = r.ax, qy = r.ay;
+                if (r.finder >= 0)
+                {
+                    const auto it = fidx.find(r.finder);
+                    if (it != fidx.end())
+                    {
+                        qx += off[2 * it->second];
+                        qy += off[2 * it->second + 1];
+                    }
+                }
+                const double e = std::hypot(px - qx, py - qy) - r.r;
+                cost += e * e / r.var;
+            }
+        }
+        return cost;
+    };
+    std::vector<double> off;
+    const double J0 = J(false, 0.0, 0.0, 0.0, off);
+    double J1 = std::numeric_limits<double>::infinity();
+    for (size_t i = 0; i < pts.size(); ++i)
+    {
+        for (size_t j = i + 1; j < pts.size(); ++j)
+        {
+            const double ux = pts[j][0] - pts[i][0], uy = pts[j][1] - pts[i][1];
+            const double len = std::hypot(ux, uy);
+            if (!(len >= 1.0)) // v7's 1 m merge; row MIR-MERGE
+            {
+                continue;
+            }
+            const double mx = -uy / len, my = ux / len, ml = -(mx * pts[i][0] + my * pts[i][1]);
+            const double Jl = J(true, mx, my, ml, off);
+            if (std::isfinite(Jl) && Jl < J1)
+            {
+                J1 = Jl;
+                nx = mx;
+                ny = my;
+                lc = ml;
+                offB = off;
+            }
+        }
+    }
+    if (!std::isfinite(J1) || !std::isfinite(J0))
+    {
+        return false;
+    }
+    ambiguous = !(J1 > J0 + 10.83); // C2' one-sided; kGate1, chi2_1(0.999); row CHI2-1-999
+    return true;
+}
+
+// DD 79 v7 C3: the reflected solve vb must have converged to the mirror root, i.e. its positions are on average closer to the
+// reflection of va than to va. If not, the alternative was a third minimum, not the mirror: the test counts toward k (its alpha
+// share is spent unused) but cannot reflect.
+bool
+CaTblImuEkf::MirrorAccept(const std::vector<double>& va, const std::vector<double>& vb, int W, double nx, double ny, double lc,
+                          double ca, double cb, double ma, double mb)
+{
+    double dMir = 0.0, dSame = 0.0;
+    for (int k = 0; k < W; ++k)
+    {
+        const double sd = nx * va[2 * k] + ny * va[2 * k + 1] + lc;
+        const double mx = va[2 * k] - 2.0 * sd * nx, my = va[2 * k + 1] - 2.0 * sd * ny;
+        dMir += std::hypot(vb[2 * k] - mx, vb[2 * k + 1] - my);
+        dSame += std::hypot(vb[2 * k] - va[2 * k], vb[2 * k + 1] - va[2 * k + 1]);
+    }
+    if (!(dMir < dSame))
+    {
+        ++m_mirTests;
+        ++m_mirVoidRoot;
+        return false;
+    }
+    if (!MirrorDecide(ca, cb))
+    {
+        return false;
+    }
+    // DD 79 v9 C4 (DEV_PLAN_741, v9): the joint mirror is a symmetry of the window's ranges, so what separates the sides is
+    // chirality, seen only by the motion terms. Their drop alone must also clear the k-th threshold (same alpha, a conjunction).
+    if (!(std::isfinite(ma) && std::isfinite(mb) && ma - mb > m_mirThr))
+    {
+        ++m_mirBlockMotion;
+        return false;
+    }
+    return true;
+}
+
 void
 CaTblImuEkf::ReflectAcross(double a, double b, double c)
 {
@@ -1894,6 +2102,7 @@ CaTblImuEkf::WinSolve()
     std::vector<double> H(static_cast<size_t>(n) * n), g(n);
     double cost = 0.0;
     int nres = 0;
+    bool motOnly = false; // DD 79 v10 C4: build() evaluates only the motion terms (odometry incl. dwell, heading walk, magnetometer)
     auto add = [&](double res, const int* id, const double* jac, int m, double var) {
         const double w = 1.0 / var;
         cost += res * res * w;
@@ -1907,6 +2116,7 @@ CaTblImuEkf::WinSolve()
             }
         }
     };
+    bool usePrior = true; // DD 79: the mirror test compares the window's own likelihood, without the history prior
     auto build = [&](const std::vector<double>& v) {
         std::fill(H.begin(), H.end(), 0.0);
         std::fill(g.begin(), g.end(), 0.0);
@@ -1948,6 +2158,7 @@ CaTblImuEkf::WinSolve()
                     }
                 }
             }
+            if (!motOnly) // DD 79 v10: ranges are not motion terms
             for (const auto& r : c.ranges)
             {
                 double qx = r.ax, qy = r.ay;
@@ -1982,6 +2193,7 @@ CaTblImuEkf::WinSolve()
                 const double jac[2] = {1.0, tau[k]};
                 add(nu, id, jac, 2, c.magR);
             }
+            if (!motOnly) // DD 79 v10: fixes are not motion terms
             for (const auto& f : c.fixes)
             {
                 // A 2-D fix with covariance R: whiten by R's Cholesky factor (lower, l00 l10 l11).
@@ -1997,7 +2209,7 @@ CaTblImuEkf::WinSolve()
                 add(w1, id, j1, 2, 1.0);
             }
         }
-        if (m_winPriorOn)
+        if (m_winPriorOn && usePrior)
         {
             const int kp = static_cast<int>(pmap.size());
             std::vector<double> dd(kp);
@@ -2018,19 +2230,19 @@ CaTblImuEkf::WinSolve()
                 cost += dd[i] * Ld + 2.0 * m_winPriorBeta[i] * dd[i];
             }
         }
-        if (m_winBiasSigma > 0.0)
+        if (!motOnly && m_winBiasSigma > 0.0)
         {
             const int id[1] = {iB};
             const double jac[1] = {1.0};
             add(b, id, jac, 1, m_winBiasSigma * m_winBiasSigma);
         }
-        if (m_winScaleSigma > 0.0)
+        if (!motOnly && m_winScaleSigma > 0.0)
         {
             const int id[1] = {iS};
             const double jac[1] = {1.0};
             add(s, id, jac, 1, m_winScaleSigma * m_winScaleSigma);
         }
-        for (int f = 0; f < F; ++f)
+        for (int f = 0; !motOnly && f < F; ++f) // DD 79 v10: the offset prior is not a motion term
         {
             for (int ax = 0; ax < 2; ++ax)
             {
@@ -2180,6 +2392,105 @@ CaTblImuEkf::WinSolve()
     }
     ++m_winSolves;
     m_winLastRms = nres > 0 ? std::sqrt(c0 / nres) : 0.0;
+    // DD 79 --acquireMirrorTest (v4): a likelihood-ratio test of the window's trajectory against its reflection across the total-least-
+    // squares line through the window's anchors. Both are solved (Levenberg-Marquardt, as WinSolve) on the window's own terms -- ranges,
+    // IMU odometry with its stride and heading noise, magnetometer, fixes -- without the history prior (which carries the side the filter
+    // is on). Cost is a sum of squared whitened residuals, so the difference is a log-likelihood ratio times two: the filter's position
+    // is reflected only if the reflection is better by more than the k-th test's threshold (v6: alpha spending, MirrorDecide;
+    // v4/v5 used a flat chi2_1(0.999) = 10.83). Run every 20th full-window solve.
+    if (m_mirOn && W >= m_winW && (++m_mirCount % 20) == 0) // row MIR-STRIDE
+    {
+        // DD 79 v8: joint-mirror line and one-sided C2' (MirrorLine).
+        double nx = 0.0, ny = 0.0, lc = 0.0;
+        bool ambiguous = false;
+        std::vector<double> offB;
+        if (!MirrorLine(fidx, iC, x, W, nx, ny, lc, ambiguous, offB))
+        {
+            return;
+        }
+        if (!ambiguous)
+        {
+            ++m_mirSkipAmb;
+            return;
+        }
+        auto lm = [&](std::vector<double>& v) {
+            double lambda = 1e-3; // row MIR-LM
+            build(v);
+            double c0 = cost;
+            for (int it = 0; std::isfinite(c0) && it < 20; ++it) // row MIR-LM
+            {
+                std::vector<double> A = H;
+                for (int i = 0; i < n; ++i)
+                {
+                    A[static_cast<size_t>(i) * n + i] += lambda * std::max(A[static_cast<size_t>(i) * n + i], 1e-9); // row MIR-LM
+                }
+                std::vector<double> dx(g);
+                if (!CholDense(A, n))
+                {
+                    lambda *= 10.0; // row MIR-LM
+                    continue;
+                }
+                CholSolve(A, n, dx);
+                std::vector<double> vn(v);
+                double maxStep = 0.0;
+                for (int i = 0; i < n; ++i)
+                {
+                    vn[i] -= dx[i];
+                    maxStep = std::max(maxStep, std::fabs(dx[i]));
+                }
+                std::vector<double> Hs = H, gs = g;
+                build(vn);
+                if (std::isfinite(cost) && cost < c0)
+                {
+                    v.swap(vn);
+                    c0 = cost;
+                    lambda = std::max(lambda / 10.0, 1e-9); // row MIR-LM
+                    if (maxStep < 1e-3) // row MIR-LM
+                    {
+                        break;
+                    }
+                }
+                else
+                {
+                    H.swap(Hs);
+                    g.swap(gs);
+                    lambda *= 10.0; // row MIR-LM
+                    if (lambda > 1e8) // row MIR-LM
+                    {
+                        break;
+                    }
+                }
+            }
+            return c0;
+        };
+        usePrior = false;
+        std::vector<double> va(x), vb(x);
+        for (int k = 0; k < W; ++k)
+        {
+            const double sd = nx * vb[2 * k] + ny * vb[2 * k + 1] + lc;
+            vb[2 * k] -= 2.0 * sd * nx;
+            vb[2 * k + 1] -= 2.0 * sd * ny;
+        }
+        for (size_t i = 0; i < offB.size(); ++i) // DD 79 v8: the finders' effective positions are reflected too
+        {
+            vb[iC + i] = offB[i];
+        }
+        const double ca = lm(va);
+        const double cb = lm(vb);
+        motOnly = true; // DD 79 v9/v10 C4: motion terms at each solution (history prior already off)
+        build(va);
+        const double ma = cost;
+        build(vb);
+        const double mb = cost;
+        motOnly = false;
+        usePrior = true;
+        if (MirrorAccept(va, vb, W, nx, ny, lc, ca, cb, ma, mb)) // DD 79 v7: C3, then v6's alpha spending
+        {
+            ++m_mirFlips;
+            ReflectAcross(nx, ny, lc); // clears the window: its trajectory was the other root's
+        }
+    }
 }
+
 
 } // namespace ns3

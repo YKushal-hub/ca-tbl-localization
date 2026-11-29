@@ -214,6 +214,7 @@ CaTblPolicyConfig::CaTblPolicyConfig()
     tofRecal = false; // C2; off: 868 MHz ranges used as measured
     acquireNegInfo = false; // C1; off: non-detections ignored
     acquireHandoverCurvature = false; // N.58; off: the median-range guard alone
+    acquireMirrorTest = false; // DD 79; off: no mirror test
     relayNisInflate = false; // B1; off: a relay's P_B is used as it stands
     rssiCorrInflate = false; // B2; off: successive 868 MHz RSSI ranges are fused as independent, as before
     rssiCorrDistM = 30.0;    // ShadowingParams::DefaultsFor(ENV_RURAL_FORESTED).correlationDistanceM
@@ -1171,6 +1172,7 @@ CaTblPolicy::Initialize(double x0, double y0, double posStdM, double velStdMps)
         m_ekf5.SetWindow(m_config.ekf5Window, m_config.ekf5WindowMin, m_config.ekf5BiasSigma, m_config.ekf5ScaleSigma);
         m_ekf5.SetStateBounds(m_config.ekf5StateBoundsK, m_config.ekf5BiasSigma, m_config.ekf5ScaleSigma);
         m_ekf5.SetWindowThetaWalk(m_config.ekf5WindowThetaWalk); // DD 59
+        m_ekf5.SetMirrorTest(m_config.acquireMirrorTest); // DD 79
         m_ekf5.SetCoarsePosOnly(m_config.ekf5CoarsePosOnly); // DD 33
         m_ekf5HaveHeading = false;
     }

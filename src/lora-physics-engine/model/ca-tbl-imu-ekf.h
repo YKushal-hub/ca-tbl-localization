@@ -281,6 +281,19 @@ class CaTblImuEkf
     void SetWindowThetaWalk(bool on) { m_winWalk = on; }
     uint64_t WindowSolves() const { return m_winSolves; }
     uint64_t WindowFailures() const { return m_winFails; }
+    //! DD 79 --acquireMirrorTest (v4): every 20th full-window solve, a likelihood-ratio test against the reflected trajectory.
+    void SetMirrorTest(bool on) { m_mirOn = on; }
+    uint64_t MirrorTests() const { return m_mirTests; }
+    uint64_t MirrorFlips() const { return m_mirFlips; }
+    //! DD 79 v6 diagnostics (report only): largest statistic seen, and tests above v5's flat chi2_1(0.999) = 10.83.
+    double MirrorMaxStat() const { return m_mirMaxStat; }
+    uint64_t MirrorOverFlat() const { return m_mirOverFlat; }
+    //! DD 79 v7 diagnostics: tests skipped because the ranges already separate the sides (C2), and tests voided because the
+    //! reflected solve did not converge to the mirror root (C3).
+    uint64_t MirrorSkipNotAmbiguous() const { return m_mirSkipAmb; }
+    uint64_t MirrorVoidNotMirror() const { return m_mirVoidRoot; }
+    //! DD 79 v9 diagnostic: tests that passed C3 and the threshold but were blocked by C4 (no motion evidence).
+    uint64_t MirrorBlockNoMotion() const { return m_mirBlockMotion; }
     double WindowLastRms() const { return m_winLastRms; }
     uint64_t IteratedUpdates() const { return m_iterUpdates; }
     uint64_t IteratedPasses() const { return m_iterPasses; }
@@ -376,6 +389,27 @@ class CaTblImuEkf
         bool solved = false;
     };
     int m_winW = 0;
+    bool m_mirOn = false;      //!< DD 79
+    uint64_t m_mirCount = 0;   //!< DD 79: full-window solves seen
+    uint64_t m_mirTests = 0;   //!< DD 79
+    uint64_t m_mirFlips = 0;   //!< DD 79
+    double m_mirMaxStat = -1.0; //!< DD 79 v6 diagnostic; -1 = no finite test yet
+    uint64_t m_mirOverFlat = 0; //!< DD 79 v6 diagnostic
+    //! DD 79 v6: counts the test and returns whether the cost drop ca - cb clears the k-th test's alpha-spending threshold.
+    bool MirrorDecide(double ca, double cb);
+    uint64_t m_mirSkipAmb = 0;  //!< DD 79 v7 diagnostic (C2)
+    uint64_t m_mirVoidRoot = 0; //!< DD 79 v7 diagnostic (C3)
+    uint64_t m_mirBlockMotion = 0; //!< DD 79 v9 diagnostic (C4)
+    double m_mirThr = 0.0;         //!< DD 79 v9: the k-th threshold of the last MirrorDecide (C4 uses the same one)
+    //! DD 79 v8: the joint-mirror line (through two window points, fixed anchors or finder effective positions, minimising the
+    //! jointly reflected range + offset-prior cost J1), whether the mirror is not rejected (J1 <= J0 + kGate1), and the
+    //! reflected finder offsets vb starts from. False if no line exists.
+    bool MirrorLine(const std::map<int, int>& fidx, int iC, const std::vector<double>& x, int W, double& nx, double& ny,
+                    double& lc, bool& ambiguous, std::vector<double>& offB) const;
+    //! DD 79 v7 C3, then v6's MirrorDecide: reflect only if vb converged to the mirror root and the cost drop clears alpha_k.
+    //! v9 C4: ma, mb are the motion terms alone (odometry incl. dwell, heading walk, magnetometer) at va and vb.
+    bool MirrorAccept(const std::vector<double>& va, const std::vector<double>& vb, int W, double nx, double ny, double lc,
+                      double ca, double cb, double ma, double mb);
     int m_winMin = 8;
     double m_winBiasSigma = 0.0;
     double m_winScaleSigma = 0.0;

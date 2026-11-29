@@ -1528,6 +1528,32 @@ Dev seeds 794-799 (ours - 2.4 GHz only, arrival): CLUS3 +150 [-3, 405] -> -4 [-1
 the worker's own estimate is 58 m off, carries it); ROAD1 and RAND3 not clearly changed (+90 [-217, 542], +30 [-25, 97]). Casualty-entry age 2047 -> 15 s at CLUS3.
 Gate G192 with selftest (8 fixtures). Registered as REALISTIC-14. Evidence: ~/catbl_work/diag_h1/keep/DEV_DD78.md.
 
+## 79. `--acquireMirrorTest`: the window smoother tests its track against the camp-line mirror (2026-11-27 to 11-29; default false)
+
+REALISTIC-14 T1 (report/DIAG_MIRROR_2026-11-27.md): on ROAD-type sites both searchers stand at the camp directly below gateway 101, so every precise
+anchor lies on the line x = −4000 and the ranges cannot tell the worker's side of it. In 10-30 % of ROAD-type runs every design locks on the mirror
+image (0.5-2.7 km off, small reported spread). Development record of v1-v10, each with a rule written before its run:
+`~/catbl_work/campaigns/DEV_PLAN_741.md`. v1-v7 were rejected; v8 fixed the locks but flipped correct tracks; v9 failed on an identity bug.
+
+Design (v10, 63e562c81). Every 20th full-window solve (`WinSolve`, and `WinSolveWalk` of DD 59), two window solves without the history prior:
+from the trajectory (va) and from its joint mirror (vb). The joint mirror reflects the worker's positions and the searchers' effective positions
+(mean reported position plus offset) together, across the line through two window points that fits the ranges best. The reflection is
+applied only when all of these hold:
+- C2': the ranges do not already reject the mirror (cost(mirror) ≤ cost + 10.83).
+- C3: vb converged to the mirror root, i.e. it is nearer reflect(va) than va.
+- The window cost drops by more than the k-th threshold, α_k = 0.001 · 6/(π² k²) (a run's chance of any false flip ≤ 0.001).
+- C4: the motion terms alone (odometry with dwell, heading walk, magnetometer) also drop by more than that threshold. The joint mirror is a
+  symmetry of the ranges; only motion chirality separates the sides.
+
+Constants: docs/SOURCES_COLLAPSE.md §11 (rows CHI2-1-999, MIR-ALPHA, MIR-SPEND, CHI2-SF, MIR-*), checked by `scripts/check_dd79_sources.py`.
+Off (flag absent or false): byte-identical to 807f55b26 (274 files, seed 1045; seed 1069 in v10). System side only: radio, IMU and reported
+positions; the camp line is not given to the filter.
+
+Development result, v10 (seeds 1069-1092, ROAD3 / ROAD3F4 / CREW10, PASS WITH BENEFIT under the v6 rule): runs locked at 300 s, off → on:
+ours 8 → 1, flat threshold 8 → 2, 2.4 GHz only 13 → 0. No correct track was reflected in v9 + v10 (74 reflections). One seed worse by
+> 120 s (2.4 GHz only ROAD3 s1082: a correct reflection, but no searcher arrived). Pooled over v9 + v10 (same design), ours ROAD3F4 +0.4 s.
+Registered as MIRROR-1 (report/PREREG_MIRROR1.md). DD 79 enters the preset only on the owner's decision after MIRROR-1.
+
 ## 80. DD 78 enters the preset, open site only (owner decision 2026-11-27)
 
 REALISTIC-14 (`report/PREREG_REALISTIC14.md`) ran DD 78 on for every design with both LoRa radios: no site is clearly later than 2.4 GHz only any more
