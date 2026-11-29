@@ -2148,6 +2148,12 @@ bash scripts/finder_both_lora_gate.sh "$WORK/g192" || fail G192
 bash scripts/finder_both_lora_gate_selftest.sh "$WORK/g192" || fail G192
 finish G192
 
+# ---------------- G193: DD 75's shadow starts empty in every arm (DD 81)
+printf '\n--- G193 sigma shadow independent of the arms run before ---\n'
+bash scripts/shadow_arm_order_gate.sh "$WORK/g193" || fail G193
+bash scripts/shadow_arm_order_gate_selftest.sh "$WORK/g193" || fail G193
+finish G193
+
 # ---------------- G183: no-leak, simulator side (DD 52): system-side collapse functions name no World identifier
 printf '\n--- G183 simulator no-leak ---\n'
 python3 scripts/collapse_sim_leak_check.py || fail G183

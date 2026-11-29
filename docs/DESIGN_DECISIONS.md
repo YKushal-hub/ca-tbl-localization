@@ -1541,3 +1541,43 @@ and ROAD3F4. The owner made DD 78 a default.
   `PIN_PRE_DD80` against the old preset: 218 CSVs identical. Open-site preset against the old preset with `--finderDigestBothLora=true`: 218 identical (four
   DD78 lines). Collapse preset against the old preset: 133 identical, and with an explicit `--finderDigestBothLora=true` also 133 identical (no DD78 line).
   `spec_profile.txt` lists `finderDigestBothLora=true` in both, as DD 77's `sigmaShadow`. G158 passes.
+
+## 81. DD 75's shadow starts empty in every arm: the collapse traceSigma leak (2026-11-29; defect fix, no flag)
+
+Found in the DD 79 merge check (2026-11-29): in a collapse run with every arm (seed 731, 1800 s, the preset), the `traceSigma` column of the trace,
+subjtrace and cased CSVs of ca_tbl_full and ca_tbl_no_integrity changed with every rebuild while every other column stayed identical. Tag 0's
+first row (t = 2.5 s, no anchor heard yet) read 8.55e11 on 807f55b26's build, 1.99e12 on main's, 1.67e7 on 82eab7acb's; 1.67e7 is the filter's own value.
+- Cause. DD 75 keeps each node's shadow in `g_sigmaShadowState` and `g_sigmaShadowAux`, keyed by the policy's address and never cleared. The
+  policies live in the tags' deque, built anew by every `RunArm()`. When that deque lands where an earlier arm's freed one was, a new policy finds the
+  old arm's entry and carries on from its information matrix, last estimate and per-anchor positions. An instrumented build (removed) showed it on the
+  seed 731 run: arm 5 (ca_tbl_no_integrity) found all five of arm 4's (fixed_threshold) entries; arms 1-4 and 6 were fresh in that build, while on main's
+  build ca_tbl_full collided too. Which arms collide follows the heap layout, so any code change moves it. It is not an uninitialised read: the entry is
+  initialised, but it belongs to another arm (or, with `--seedCount` > 1, another seed). The first arm of a process always starts empty.
+- Fix. `RunArm()` clears both maps next to `ResetNextStreamIndex()`, restoring the rule arm selection relies on: an arm's output depends only on the
+  seed, not on the arms run before it. No new number and no flag: there is no behaviour to keep. `traceSigma` is published, not fed back; the one
+  reader inside the simulator is `--searchLaunchSigmaM` (default 0, not in the preset), so only that flag could see the change in behaviour.
+- Checked (A = main 2a1502cb0's build, B = this commit's; development seed 731 unless stated):
+  - Collapse, every arm: 338 CSVs, 328 identical, 10 differ, and only in `traceSigma` (4400 cells: 2200 of 3614 rows for each of the two arms; tag 0's
+    first row 1.67e7 under B for both). A repeat of each build gave the same bytes as its first run (A against A, B against B: 338/338).
+  - Under B, every ca_tbl_full CSV of the all-arm run equals the run with `--arms=ca_tbl_full` (56/56), and the same for ca_tbl_no_integrity (56/56);
+    seed 732 inside `--seedCount=2` equals a lone seed 732 run (56/56). Under A, 5 of 56 differ for each arm.
+  - Unchanged, A against B, byte for byte: collapse `--arms=ca_tbl_full` (58/58), `--arms=ca_tbl_no_integrity` (58/58), `--seedCount=2` (114/114), seed 732
+    (58/58); COLLAPSE-13's K5_on command at seed 2101 (133/133); the open-site preset, every arm, seed 779, 1200 s (326/326); the code default, seed 7, 600 s
+    (7/7).
+- Gate G193 (`scripts/shadow_arm_order_gate.{sh,py}`): ca_tbl_full alone against ca_tbl_full after the five other arms, collapse preset, seed 731,
+  1800 s; checks RUNS, SHADOW (the DD75 line with raised > 0 in both, so the check is not vacuous), ARMORDER (every ca_tbl_full CSV identical) and
+  TRACESIG. Selftest: 8 fixtures. Forced failure on the real defect: A's binary fails ARMORDER (5 of 56 CSVs differ) and TRACESIG (2186 of 3600 rows).
+- What read the leaked values. Every registered collapse run with DD 75 active ran one arm and one seed per process, so none could leak: COLLAPSE-13's
+  on cells (100 runs, `--arms=ca_tbl_full`), DIG-77 (50 runs, same), the DD 75 development runs (diag58 D75 and OS75, 21 runs, same). DIG-75 rescored
+  COLLAPSE-13's traces. G190 runs ca_tbl_full alone; G179, G181, the frame-key and TDoA-height gates pin DD 65's preset (`--sigmaShadow=false`); G24 runs
+  no collapse. The multi-arm collapse runners (COLLAPSE-1, 2, 5, 6, 8-12) ran binaries without DD 75. So no gate, analysis script output, registered
+  result or paper number carries the leak; the cross-build collapse identity checks in DD 77 and DD 80 and the 2026-11-29 merge check compared
+  leaked values, and the merge check is what exposed it.
+- Not fixed here, recorded for the owner: with one arm and no leak the shadow's `traceSigma` can still be enormous. When the shadow's information
+  matrix is close to rank one (ranges from one direction), `ixx*iyy - ixy^2` is a rounding residue and the trace it divides reaches 1e24 (seed 731,
+  tag 0, t = 7.5 s, under B) and up to 1e51 in COLLAPSE-13. It is deterministic and does not change with the build, but its size has no meaning beyond
+  "unbounded in one direction". Pooled over every trace and subjtrace row of COLLAPSE-13's on cells, the share of rows above 1e6 m^2 (a radial sigma
+  above 1 km in a 142 m box) is H8 0.322, H5 0.287, K2 0.090, K8 0.016, K5 0.0005 (0 in every off cell). Those rows count as covered in
+  `errM <= 1.73 sqrt(traceSigma)` and rank last in DIG-75's `spt`; pooled coverage without them is H8 0.978 (0.985 with), H5 0.983 (0.986), K2 0.709
+  (0.735), K8 0.940 (0.941), K5 0.902 (0.902). This pooled measure is not the registered per-run aggregate. Whether to treat a near-singular shadow
+  differently is a design choice with consequences for COLLAPSE-13, DIG-75 and the paper's 0.90-0.99; it is left to the owner.

@@ -7913,6 +7913,16 @@ RunArm(CaTblPolicyMode armMode,
     // (lora-foliage-submodule.cc:8) -- and the second stores a Time, which
     // Simulator::Destroy() resets to zero underneath it.
     RngSeedManager::ResetNextStreamIndex();
+    // DD 81: DD 75's shadow starts empty in every arm. Its state is keyed by the policy's address
+    // (g_sigmaShadowState, g_sigmaShadowAux) and was never cleared, so an arm whose tags' deque landed on
+    // the heap where an earlier arm's had been inherited that arm's information matrix, last estimate and
+    // per-anchor positions (seed 731 collapse, all arms: ca_tbl_no_integrity took fixed_threshold's five
+    // states; tag 0's first traceSigma 1.99e12 instead of its filter's 1.67e7). Which arms collided depended on
+    // the heap layout, so the traceSigma column changed with any rebuild. Output only (traceSigma is
+    // published, not fed back, unless --searchLaunchSigmaM is set); a run of one arm and one seed, as every
+    // registered campaign and gate ran, is unchanged.
+    g_sigmaShadowState.clear();
+    g_sigmaShadowAux.clear();
     // --rngKeyed: with the flag on, engine draws are keyed to (seed, band, link, time)
     // instead of read from these automatic streams (lora-distribution-sampler.h).
     LoRaDistributionSampler::SetKeyedMode(g_rngKeyed, seed);
