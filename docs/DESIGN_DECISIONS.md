@@ -1553,3 +1553,17 @@ Development result, v10 (seeds 1069-1092, ROAD3 / ROAD3F4 / CREW10, PASS WITH BE
 ours 8 → 1, flat threshold 8 → 2, 2.4 GHz only 13 → 0. No correct track was reflected in v9 + v10 (74 reflections). One seed worse by
 > 120 s (2.4 GHz only ROAD3 s1082: a correct reflection, but no searcher arrived). Pooled over v9 + v10 (same design), ours ROAD3F4 +0.4 s.
 Registered as MIRROR-1 (report/PREREG_MIRROR1.md). DD 79 enters the preset only on the owner's decision after MIRROR-1.
+
+## 80. DD 78 enters the preset, open site only (owner decision 2026-11-27)
+
+REALISTIC-14 (`report/PREREG_REALISTIC14.md`) ran DD 78 on for every design with both LoRa radios: no site is clearly later than 2.4 GHz only any more
+(REALISTIC-11: CLUS3 +121 s, ROAD3F4 +542 s; REALISTIC-14: CLUS3 -1 s [-5, 3], ROAD3F4 -110 s [-505, 252]); H1 and H2 still fail on wide intervals at ROAD3
+and ROAD3F4. The owner made DD 78 a default.
+- `kSpecProfile` sets `--finderDigestBothLora=true`. DD 78 acts only without `--collapse`, preset or explicit (DD 77's scope rule, so G24 EQUIV holds):
+  REALISTIC-14 tested the open site only, and every collapse result stays as registered. Extending it to the pile would need its own registered check.
+- `PIN_PRE_DD65`, `PIN_PRE_DD67` and `PIN_PRE_DD77` now also carry `--finderDigestBothLora=false`, so every gate pinned to an earlier preset is unchanged.
+  The new `PIN_PRE_DD80` pins only DD 78. G192 uses it: that gate tests DD 78 as a switch on DD 77's preset.
+- Checked (the new build against 807f55b26's, seed 779 open site at CLUS3 with four designs, 1200 s; seed 731 collapse, 600 s): open-site preset with
+  `PIN_PRE_DD80` against the old preset: 218 CSVs identical. Open-site preset against the old preset with `--finderDigestBothLora=true`: 218 identical (four
+  DD78 lines). Collapse preset against the old preset: 133 identical, and with an explicit `--finderDigestBothLora=true` also 133 identical (no DD78 line).
+  `spec_profile.txt` lists `finderDigestBothLora=true` in both, as DD 77's `sigmaShadow`. G158 passes.
