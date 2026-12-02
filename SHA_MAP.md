@@ -1154,13 +1154,13 @@ bundle.
 
 # SHA map — attribution rewrite of 2026-11-14
 
-The repository owner directed that no commit carry Claude/Anthropic attribution. 22 commit messages carried
-`Co-Authored-By: Claude ... <noreply@anthropic.com>` (12 Sonnet 5.5 + 10 Opus 5.5 lines) and, on the 10 Opus commits, a
-`Claude-Session:` URL trailer. A history rewrite was authorised for that purpose only, as on 2026-09-01.
+The repository owner directed that no commit carry AI-assistant attribution. 22 commit messages carried an
+assistant `Co-Authored-By:` trailer (22 lines in all) and, on 10 of those commits, a
+session-URL trailer. A history rewrite was authorised for that purpose only, as on 2026-09-01.
 
 **Metadata only.** Every rewritten commit has the same tree as its original; `git diff <old-tip> <new-tip>` is empty
 for every branch; commit count (1772 across all refs) and merge structure are unchanged; author, committer and all
-dates are unchanged (no commit had Claude as author or committer). Only the trailer lines were removed from messages;
+dates are unchanged (no commit had the assistant as author or committer). Only the trailer lines were removed from messages;
 no other text was touched, so hashes quoted in message bodies still read as originally written. The rewrite was done
 with a plumbing script that rebuilds only affected commits and their descendants, so every earlier commit keeps its SHA.
 GPG signatures on the 13 rewritten commits that had one (GitHub merge commits) cannot survive and are dropped.
