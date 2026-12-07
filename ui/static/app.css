@@ -253,3 +253,22 @@ td.ok{color:var(--ok)} td.bad{color:var(--bad)}
   .panes{overflow:visible}
   #bar .top{flex-wrap:wrap}
 }
+
+/* ---------- rubble scenarios: the 3-D view, its switch, and the side view ---------- */
+.collapse-seg{margin-left:calc(-1 * var(--space-3))}
+.collapse-seg button{font-size:12.5px}
+#map3d{position:absolute;inset:0;z-index:1;display:block;cursor:grab;touch-action:none}
+#map3d[hidden]{display:none}
+#viewSwitch{position:absolute;right:calc(var(--space-4) + 48px);top:var(--space-4);z-index:3;width:372px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-2) var(--space-3);padding:var(--space-3);white-space:nowrap}
+#viewSwitch .seg button{padding:5px 12px;font-size:12px}
+#viewSwitch .seg button[aria-pressed="true"]{background:linear-gradient(180deg,color-mix(in oklab,var(--accent),white 16%),var(--accent) 72%);color:var(--accent-text);border-color:color-mix(in oklab,var(--accent),black 25%)}
+.v3tools{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);width:100%;padding-top:var(--space-2);border-top:1px solid var(--border)}
+.v3tools .tail{margin-left:auto;display:flex;align-items:center;gap:var(--space-2)}
+.v3tools .lab{font:600 10px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--text-faint)}
+.v3tools select{width:auto;padding:4px 6px;font-size:12px}
+#section{position:absolute;right:calc(var(--space-4) + 48px);top:168px;z-index:3;width:372px;padding:var(--space-3)}
+#section header{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:var(--space-2);font-weight:650;font-size:12px}
+#section header small{color:var(--text-muted);font-weight:400;font-size:11px}
+#section canvas{display:block;border-radius:var(--radius-s);background:var(--bg);box-shadow:var(--inset)}
+#section .foot{margin-top:var(--space-2);font-size:11px;line-height:1.4;color:var(--text-muted)}
+@media (max-width:1180px){#section{display:none}}

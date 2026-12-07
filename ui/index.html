@@ -156,6 +156,10 @@
       <button id="preset3Btn" title="Missing node 2.5 km from the nearest gateway: 1 km beyond its reliable 868 MHz range; 12 search nodes">Scenario 3</button>
       <button id="clearBtn">Clear</button>
     </div>
+    <div class="seg collapse-seg" role="group" aria-label="Rubble scenarios, shown in 3D">
+      <button id="collapse20Btn" title="A factory collapse: 20 workers buried 0.5 to 3.5 m under a 30 m by 30 m rubble pile, four stations round it, two searchers on top. Shown in 3D and in 2D. Geometry as in docs/HANDOFF_COLLAPSE_MULTIWORKER.md, section 6.1 (DD 39); the footprint, height and depth range are placeholders there, not sourced scenario choices.">Collapse &middot; 20 workers</button>
+      <button id="collapse1Btn" title="The same collapse with one buried worker (worker 1 of the 20-worker run, same place), run with the repository's PIN_ONE_WORKER settings.">Collapse &middot; 1 worker</button>
+    </div>
     <div class="tb-run">
       <button id="startBtn" class="primary">Start run</button>
       <button id="stopBtn" disabled>Stop</button>
@@ -164,6 +168,22 @@
   </header>
   <div id="mapWrap">
     <canvas id="map"></canvas>
+    <canvas id="map3d" hidden></canvas>
+    <div id="viewSwitch" class="float" hidden>
+      <div class="seg" role="group" aria-label="View"><button id="v2d" type="button" aria-pressed="false">2D</button><button id="v3d" type="button" aria-pressed="true">3D</button></div>
+      <div class="v3tools" id="v3tools">
+        <span class="lab">Rubble loss</span>
+        <div class="seg" role="group" aria-label="Radio band for the layer colours"><button type="button" data-band="868" aria-pressed="false">868 MHz</button><button type="button" data-band="2440" aria-pressed="true">2.44 GHz</button><button type="button" data-band="7990" aria-pressed="false">UWB</button></div>
+        <span class="tail"><label class="lab" for="exag">Heights</label>
+        <select id="exag" title="Vertical exaggeration. 1x is true scale: the pile is 3.66 m high on a 30 m footprint, so it looks flat. The side view is always to scale in depth."><option value="1">&times;1 (true)</option><option value="3" selected>&times;3</option><option value="6">&times;6</option></select>
+        <button id="v3reset" type="button" class="icon" title="Reset the camera">Reset</button></span>
+      </div>
+    </div>
+    <div id="section" class="float" hidden>
+      <header><span>Side view</span><small>looking along y &middot; depth to scale</small></header>
+      <canvas id="secCv"></canvas>
+      <div class="foot" id="secFoot"></div>
+    </div>
     <div id="tip" class="float"></div>
     <div id="banner" class="float"></div>
     <div id="scale"><span id="scaleTxt"></span><div id="scaleBar"></div></div>
@@ -503,6 +523,7 @@ function draw(){
   }
   // no border: zoomed out, the map is one blue field (panning still stops at the area's edge)
   scaleBar();
+  drawPile2D();
   drawGatewayRanges();
 
   const c = curCycle(), hl = hlActive() ? highlight.ids : null, pulse = 0.5 + 0.5 * Math.sin(now / 260), camp = campXY();
@@ -607,6 +628,20 @@ function draw(){
 // GATEWAY RANGE (estimate): the simulator's own range test (--probe, served by /api/ranges): the
 // distance at which 80 % (solid ring) and 50 % (dashed ring) of packets still arrive, for 868 MHz
 // (blue) and 2.4 GHz (cyan). Reception is decided per packet, so these are guides, not edges.
+// The rubble pile's footprint on the 2-D map (collapse scenarios): hatched, with a label. Edit mode uses the server's
+// geometry; a run uses what the simulator wrote to deployment.json.
+function drawPile2D(){
+  const c = mode === "sim" ? deployment && deployment.collapse : (collapseCfg && collapseGeom);
+  if (!c) return;
+  const [x0, y0] = toPx(-c.footX / 2, c.footY / 2), w = c.footX * cam.s, h = c.footY * cam.s;
+  ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, w, h); ctx.fillStyle = "rgba(190, 150, 100, 0.10)"; ctx.fill(); ctx.clip();
+  ctx.strokeStyle = "rgba(190, 150, 100, 0.22)"; ctx.lineWidth = 1; ctx.beginPath();
+  for (let k = -h; k < w; k += 10) { ctx.moveTo(x0 + k, y0 + h); ctx.lineTo(x0 + k + h, y0); }
+  ctx.stroke(); ctx.restore();
+  ctx.strokeStyle = "rgba(210, 170, 120, 0.7)"; ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5; ctx.strokeRect(x0, y0, w, h); ctx.setLineDash([]);
+  ctx.fillStyle = "rgba(220, 185, 140, 0.9)"; ctx.font = "11px system-ui, sans-serif";
+  ctx.fillText(`rubble pile ${c.footX} × ${c.footY} m, ${c.pileH} m high`, x0 + 6, y0 - 6);
+}
 let ranges = null;
 const RANGE_COL = { "868": "#60a5fa", "2p4": "#22d3ee" };
 function drawGatewayRanges(){
@@ -778,9 +813,23 @@ function loadPreset(P){
   cam.follow = true; editChanged();
   setStatus(P.status);
 }
-$("presetBtn").onclick = () => loadPreset(PRESET);
-$("preset2Btn").onclick = () => loadPreset(PRESET2);
-$("preset3Btn").onclick = () => loadPreset(PRESET3);
+// ---- collapse (rubble) scenarios, DD 39: a pile with buried workers, four stations round it; the geometry is the server's ----
+let collapseCfg = null, collapseGeom = null;
+fetch("/api/collapse").then(r => r.json()).then(d => { collapseGeom = d.geometry; }).catch(() => {});
+function loadCollapse(n){
+  if (mode === "sim") backToEdit();
+  collapseCfg = { workers: n, bracket: "central" };
+  $("boxHalf").value = 50; $("campOn").checked = false; $("nFinders").value = 2; $("relays").value = 0; $("prior").value = "unknown";
+  $("duration").value = 600; $("seed").value = 5;
+  gateways = [{ x: 0, y: 30 }, { x: -30, y: 0 }, { x: 0, y: -30 }, { x: 30, y: 0 }]; missingPos = null; lkpPos = null; campPos = null;
+  cam.follow = true; editChanged();
+  setStatus(`Collapse scenario loaded: ${n} buried worker${n > 1 ? "s" : ""} (seed 5).\nA ${collapseGeom ? collapseGeom.footX + " m by " + collapseGeom.footY + " m" : "30 m by 30 m"} rubble pile, ${collapseGeom ? collapseGeom.pileH : 3.66} m high, with the worker${n > 1 ? "s" : ""} 0.5 to 3.5 m under its top. Four stations stand round it and two searchers walk on top.\nThe layout is fixed for this scenario. Press Start run, then use 3D to see the layers; 2D still works.`);
+}
+$("collapse20Btn").onclick = () => loadCollapse(20);
+$("collapse1Btn").onclick = () => loadCollapse(1);
+$("presetBtn").onclick = () => { collapseCfg = null; loadPreset(PRESET); };
+$("preset2Btn").onclick = () => { collapseCfg = null; loadPreset(PRESET2); };
+$("preset3Btn").onclick = () => { collapseCfg = null; loadPreset(PRESET3); };
 function pick(px, py){
   if (!world) return null;
   let best = null, bd = 13;
@@ -898,13 +947,14 @@ $("modal").onclick = e => { if (e.target === $("modal")) $("mClose").onclick(); 
 
 // ---------------- run control ----------------
 function setStatus(s){ $("status").textContent = s; }
-$("clearBtn").onclick = () => { if (mode === "edit") { gateways = []; missingPos = null; lkpPos = null; editChanged(); } else backToEdit(); };
+$("clearBtn").onclick = () => { if (mode === "edit") { collapseCfg = null; gateways = []; missingPos = null; lkpPos = null; editChanged(); } else backToEdit(); };
 $("startBtn").onclick = async () => {
   if (gateways.length < MIN_GW) { editChanged(); return; }
   const note = "";
   const camp = $("campOn").checked;
   const body = { gateways, missing: missingPos, lkp: lkpPos, meshLinks: $("meshOn").checked ? "all" : "star", multiHop: $("multiHopOn").checked, gatewayAsk: $("gwAskOn").checked, partyShare: $("partyShareOn").checked, boxHalf: +$("boxHalf").value, duration: +$("duration").value, seed: +$("seed").value,
     nFinders: +$("nFinders").value, finderRelays: +$("relays").value, baseCampFrac: camp ? +$("campFrac").value : 0, campPos: camp && campPos ? campPos : null, prior: $("prior").value };
+  if (collapseCfg) body.collapse = collapseCfg;
   setStatus("Starting the simulator…");
   let r;
   try { r = await fetch("/api/run", { method: "POST", body: JSON.stringify(body) }).then(r => r.json()); }
@@ -914,7 +964,7 @@ $("startBtn").onclick = async () => {
   foundEv = null; foundShown = false; fixes = {}; milestonesSeen = new Set(); anchorEv = [];
   cursor = 0; acc = 0; slowUntil = -1; lastAlertAt = -1e9; quietUntil = 0; everFresh = {}; revealed = false; highlight = null; prevFresh = {}; setPlaying(true); cam.follow = true;
   $("startBtn").disabled = true; $("stopBtn").disabled = false; $("playBtn").disabled = false; $("timeline").disabled = false;
-  $("clearBtn").textContent = "Edit layout"; $("presetBtn").disabled = true; $("preset2Btn").disabled = true; $("preset3Btn").disabled = true; $("banner").style.display = "none";
+  $("clearBtn").textContent = "Edit layout"; $("presetBtn").disabled = true; $("preset2Btn").disabled = true; $("preset3Btn").disabled = true; $("collapse20Btn").disabled = true; $("collapse1Btn").disabled = true; $("banner").style.display = "none";
   computePeriods(); legend(); setStatus(note + "Simulator running (run " + run + ").");
   pollLoop();
 };
@@ -922,7 +972,7 @@ $("stopBtn").onclick = async () => { if (run) await fetch("/api/stop", { method:
 function backToEdit(){
   periods = { 1: [], 2: [] }; setTimeout(() => { computePeriods(); drawStrip(); });
   mode = "edit"; run = null; runCfg = null; setPlaying(false); cam.follow = true;
-  $("stopBtn").disabled = true; $("playBtn").disabled = true; $("timeline").disabled = true; $("presetBtn").disabled = false; $("preset2Btn").disabled = false; $("preset3Btn").disabled = false;
+  $("stopBtn").disabled = true; $("playBtn").disabled = true; $("timeline").disabled = true; $("presetBtn").disabled = false; $("preset2Btn").disabled = false; $("preset3Btn").disabled = false; $("collapse20Btn").disabled = false; $("collapse1Btn").disabled = false;
   $("clearBtn").textContent = "Clear"; $("banner").style.display = "none"; editChanged();
 }
 async function pollLoop(){
@@ -1134,5 +1184,6 @@ fetch("/api/status").then(r => r.json()).then(s => {
 }).catch(() => setStatus("Open this page through ui/server.py, not as a file."));
 </script>
 <script src="/static/landing.js"></script>
+<script src="/static/view3d.js"></script>
 </body>
 </html>

@@ -35,6 +35,27 @@ effect, and a button turns it off. All of its content is in the DOM. The console
 serves that directory and nothing else. The overview's reach figures come from `/api/ranges` (the simulator's `--probe`,
 default configuration); its evaluation figures are the paper's evaluated configuration (PRESET-5) and are labelled as such.
 
+## Rubble (collapse) scenarios and the 3-D view
+
+Two extra scenario buttons in the top bar, **Collapse - 20 workers** and **Collapse - 1 worker**, run the simulator's collapse World (`--collapse`, DD 39,
+`docs/HANDOFF_COLLAPSE_MULTIWORKER.md` section 6.1): workers buried 0.5 to 3.5 m under a 30 m by 30 m pile that is 3.66 m high, four stations round it on 15 m
+masts, and two searchers on top. The 1-worker run uses `PIN_ONE_WORKER` from `scripts/preset_pins.sh`. The footprint, height and depth range are that document's
+placeholders, not sourced scenario choices. The three existing scenarios and the 2-D map are unchanged; a collapse run shows the pile's footprint on the 2-D map too.
+
+A collapse run opens in **3D** (the 2D / 3D switch is at the top right of the map; **2D** is the same map as for every other scenario):
+- the pile in layers, one band per 0.5 m, coloured by the rubble loss accumulated from the top at the band you pick (868 MHz, 2.44 GHz or UWB; dB per metre and the
+  total are printed on the view); drag to orbit, scroll to zoom, **Reset** returns the camera;
+- each buried worker as a solid marker at its true depth, with a dashed line up to the surface; the marker's colour is the radio its device is using this cycle;
+- each worker's estimate as a ring on the surface, joined to the true place by a line (green within 25 m, amber beyond). The filters are two-dimensional: depth is not estimated;
+- the searchers walking on top with their trails, the stations on their masts, and the packets of the current cycle (**View** tab: "Show this moment's packets");
+- a **side view** (x against depth, looking along y): depth to scale, stretched vertically (the factor is printed), workers at their depth, the loss scale below.
+
+Heights are drawn x3 by default so the layers can be seen; **Heights** switches to x1, true scale (the pile then looks flat). Ground truth and belief are never mixed:
+the layer colours and solid markers are the World, the rings are what the devices think.
+The geometry comes from the simulator: with `--collapse --vizEvents` it writes a `"collapse"` object (the pile and every worker's true place) into `deployment.json` (DD 81);
+the page reads each worker's estimate from the run's `subjtrace_*` files. The rubble loss per metre is computed in `static/view3d.js` from the constants of
+`ca-tbl-rubble-world.cc`; it must be kept in step with that file.
+
 ## Run it
 
 ```bash
