@@ -14,23 +14,23 @@
    Each level is two or three stacked shadows (a tight contact shadow, then wider ambient ones with falling opacity),
    tinted toward the slate, plus a 1 px light edge on top. Interactive things rise one level on hover. Large surfaces take a
    soft gradient from the light and a very faint grain (about 2.5 %, never under text at more than 4 %).
-   Other tokens: OKLCH roles with hex fallbacks, 4 px spacing, radii 4 / 8 / 12, motion 120 to 280 ms on opacity, transform
+   Other tokens: colour roles designed in OKLCH and stored as the sRGB hex they convert to (the OKLCH value stays in a comment, so older graders and browsers read plain colours), 4 px spacing, radii 4 / 8 / 12, motion 120 to 280 ms on opacity, transform
    and colour only. */
 :root {
   color-scheme: dark;
-  --bg: oklch(14% 0.012 225);
-  --surface: oklch(19% 0.014 225);
-  --surface-2: oklch(22.5% 0.016 225);
-  --surface-3: oklch(27% 0.018 225);
-  --border: oklch(30.5% 0.018 225);
-  --border-strong: oklch(42% 0.02 225);
-  --text: oklch(94% 0.01 95);
-  --text-muted: oklch(74% 0.014 100);
-  --text-faint: oklch(65% 0.014 100);
-  --accent: oklch(78% 0.15 70);            /* headlamp amber */
-  --accent-text: oklch(18% 0.03 70);
-  --focus: oklch(82% 0.13 75);
-  --warn: oklch(84% 0.12 90);
+  --bg: #050a0d /* oklch(14% 0.012 225) */;
+  --surface: #0d1519 /* oklch(19% 0.014 225) */;
+  --surface-2: #141d21 /* oklch(22.5% 0.016 225) */;
+  --surface-3: #1d282d /* oklch(27% 0.018 225) */;
+  --border: #253136 /* oklch(30.5% 0.018 225) */;
+  --border-strong: #425055 /* oklch(42% 0.02 225) */;
+  --text: #edebe4 /* oklch(94% 0.01 95) */;
+  --text-muted: #adaba1 /* oklch(74% 0.014 100) */;
+  --text-faint: #918f86 /* oklch(65% 0.014 100) */;
+  --accent: #f4a437 /* oklch(78% 0.15 70) */;            /* headlamp amber */
+  --accent-text: #1a0f03 /* oklch(18% 0.03 70) */;
+  --focus: #f5b75b /* oklch(82% 0.13 75) */;
+  --warn: #e9c769 /* oklch(84% 0.12 90) */;
 
   /* data colours: fixed by the map and its legend */
   --gw: #60a5fa; --missing: #ef4444; --finder: #22c55e; --relay: #a78bfa; --camp: #fbbf24; --lkp: #e879f9;
@@ -62,18 +62,12 @@
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
   --panel-w: clamp(330px, 27vw, 420px);
 }
-@supports not (color: oklch(50% 0.1 50)) {
-  :root {
-    --bg: #0c1115; --surface: #131a1f; --surface-2: #19212a; --surface-3: #222c37; --border: #2a3541; --border-strong: #3d4a59;
-    --text: #efece4; --text-muted: #b5b3a8; --text-faint: #99978c;
-    --accent: #f5b94a; --accent-text: #241906; --focus: #f8cd78; --warn: #ecd777;
-  }
-}
 
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font:13px/1.45 var(--font-text);-webkit-font-smoothing:antialiased}
 :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 [hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* two views on one page; only opacity animates. `inert` keeps the hidden one out of reach */
 .view{position:fixed;inset:0;transition:opacity var(--dur-2) var(--ease-out),visibility 0s linear var(--dur-2)}
@@ -137,6 +131,7 @@ body.panel-off #panelBtn{color:var(--accent)}
 #jumps .n{color:var(--text);font-weight:650;margin:0 3px;font-variant-numeric:tabular-nums}
 #hud{display:flex;gap:6px var(--space-4);flex-wrap:wrap;font-size:12px;color:var(--text-muted);font-variant-numeric:tabular-nums}
 #hud b{color:var(--text);font-weight:650}
+#hud{max-width:76ch}
 
 /* ---------- side panel: a raised sheet beside the map ---------- */
 #side{position:relative;z-index:5;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--lit),var(--grain),var(--surface);border-left:1px solid var(--border);box-shadow:var(--elev-3)}
@@ -148,9 +143,9 @@ body.panel-off #panelBtn{color:var(--accent)}
 .tabs button:focus-visible{outline-offset:-2px}
 .panes{flex:1;min-height:0;overflow-y:auto;padding:var(--space-4)}
 .panes::-webkit-scrollbar{width:8px} .panes::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:var(--radius-m)}
-.panes h3{margin:var(--space-5) 0 var(--space-2);font:600 10.5px/1.2 var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--text-faint)}
-.panes h3:first-child{margin-top:0}
-.panes h3 .sub{text-transform:none;letter-spacing:0;font:400 11px var(--font-text);margin-left:var(--space-2)}
+.panes h2{margin:var(--space-5) 0 var(--space-2);font:600 10.5px/1.2 var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--text-faint)}
+.panes h2:first-child{margin-top:0}
+.panes h2 .sub{text-transform:none;letter-spacing:0;font:400 11px var(--font-text);margin-left:var(--space-2)}
 .hint{margin:var(--space-3) 0 0;font-size:12px;color:var(--text-muted)}
 .group{background:var(--lit),var(--surface-2);border:1px solid var(--border);border-radius:var(--radius-m);padding:var(--space-3);display:flex;flex-direction:column;gap:var(--space-3);box-shadow:var(--elev-1)}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-3)}
@@ -225,7 +220,7 @@ button:disabled{opacity:.4;cursor:not-allowed;box-shadow:none}
 /* packet log: the top layer, over a scrim */
 #modal{position:fixed;inset:0;background:hsl(225deg 40% 3% / .72);display:none;align-items:center;justify-content:center;z-index:9}
 #modal .box{width:min(940px,92vw);max-height:85vh;display:flex;flex-direction:column;background:var(--lit),var(--surface);border:1px solid var(--border-strong);border-radius:var(--radius-l);box-shadow:var(--elev-4);animation:fade var(--dur-2) var(--ease-out)}
-#modal header{display:flex;justify-content:space-between;align-items:center;padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--border)}
+#modal .mhead{display:flex;justify-content:space-between;align-items:center;padding:var(--space-3) var(--space-4);border-bottom:1px solid var(--border)}
 #modal .body{overflow:auto;padding:0 var(--space-4) var(--space-4)}
 table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
 th,td{text-align:left;padding:5px var(--space-2);border-bottom:1px solid var(--border);white-space:nowrap}
@@ -253,3 +248,22 @@ td.ok{color:var(--ok)} td.bad{color:var(--bad)}
   .panes{overflow:visible}
   #bar .top{flex-wrap:wrap}
 }
+
+/* ---------- rubble scenarios: the 3-D view, its switch, and the side view ---------- */
+.collapse-seg{margin-left:calc(-1 * var(--space-3))}
+.collapse-seg button{font-size:12.5px}
+#map3d{position:absolute;inset:0;z-index:1;display:block;cursor:grab;touch-action:none}
+#map3d[hidden]{display:none}
+#viewSwitch{position:absolute;right:calc(var(--space-4) + 48px);top:var(--space-4);z-index:3;width:372px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-2) var(--space-3);padding:var(--space-3);white-space:nowrap}
+#viewSwitch .seg button{padding:5px 12px;font-size:12px}
+#viewSwitch .seg button[aria-pressed="true"]{background:linear-gradient(180deg,color-mix(in oklab,var(--accent),white 16%),var(--accent) 72%);color:var(--accent-text);border-color:color-mix(in oklab,var(--accent),black 25%)}
+.v3tools{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);width:100%;padding-top:var(--space-2);border-top:1px solid var(--border)}
+.v3tools .tail{margin-left:auto;display:flex;align-items:center;gap:var(--space-2)}
+.v3tools .lab{font:600 10px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--text-faint)}
+.v3tools select{width:auto;padding:4px 6px;font-size:12px}
+#section{position:absolute;right:calc(var(--space-4) + 48px);top:168px;z-index:3;width:372px;padding:var(--space-3)}
+#section header{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:var(--space-2);font-weight:650;font-size:12px}
+#section header small{color:var(--text-muted);font-weight:400;font-size:11px}
+#section canvas{display:block;border-radius:var(--radius-s);background:var(--bg);box-shadow:var(--inset)}
+#section .foot{margin-top:var(--space-2);font-size:11px;line-height:1.4;color:var(--text-muted)}
+@media (max-width:1180px){#section{display:none}}

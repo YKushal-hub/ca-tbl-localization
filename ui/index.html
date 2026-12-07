@@ -1,20 +1,24 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CA-TBL: covariance-aware tier-based logic</title>
+<meta name="description" content="CA-TBL is an ns-3 simulator and console for radio localisation in search and rescue: three radios, a covariance-based decision layer, and 2-D and 3-D views of a search and of a collapse.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0c1115">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230c1115'/%3E%3Ccircle cx='16' cy='16' r='12' fill='none' stroke='%23d9d4c7' stroke-width='1.6' opacity='.5'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%23d9d4c7' stroke-width='1.6' opacity='.8'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23f2b84b'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/app.css">
 <link rel="stylesheet" href="/static/landing.css">
 </head>
 <body>
 <div id="landing" class="view">
-  <header class="nav">
-    <a class="brand" href="#/" aria-label="CA-TBL overview"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".45"/><circle cx="16" cy="16" r="8.5" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".7"/><circle cx="16" cy="16" r="3" fill="var(--accent)"/></svg><span class="word">CA-TBL<small>Covariance-aware tier-based logic</small></span></a>
+  <header class="nav" aria-label="CA-TBL overview">
+    <a class="brand" href="/"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".45"/><circle cx="16" cy="16" r="8.5" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".7"/><circle cx="16" cy="16" r="3" fill="var(--accent)"/></svg><span class="word">CA-TBL<small>Covariance-aware tier-based logic</small></span></a>
     <nav class="links" aria-label="Sections"><a href="#tiers" data-go="tiers">Radios</a><a href="#method" data-go="method">Method</a><a href="#consoleInfo" data-go="consoleInfo">Console</a><a href="#evidence" data-go="evidence">Evidence</a></nav>
-    <button class="primary" data-go="console">Open console</button>
+    <button type="button" class="primary" data-go="console">Open console</button>
   </header>
-  <main>
+  <main aria-label="Overview">
     <section class="hero">
       <div class="wrap hero-top">
         <div>
@@ -23,7 +27,7 @@
         </div>
         <div class="hero-side">
           <p class="lead">Every 2.5&nbsp;s each node decides which of three radios to use. CA-TBL climbs to a more precise radio when the position covariance grows, and drops back when it shrinks, so precision is paid for only while it helps.</p>
-          <div class="cta"><button class="primary" data-go="console">Open the console</button><button data-go="tiers">How it works</button></div>
+          <div class="cta"><button type="button" class="primary" data-go="console">Open the console</button><button type="button" data-go="tiers">How it works</button></div>
         </div>
       </div>
       <div class="wrap">
@@ -112,9 +116,9 @@
               <li><b>Run</b> the simulator on that layout. The console reads its output files and replays the run cycle by cycle.</li>
               <li><b>Inspect</b> the radio in use over time, every packet a node sent or received, and where each searcher was told to go.</li>
             </ul>
-            <figure class="shot"><img src="/static/console.png" width="1440" height="900" loading="lazy" alt="The search console during a run: a map of gateways, a base camp and range rings on the left, with the options panel on the right and a playback bar along the bottom."></figure>
+            <figure class="shot"><img src="/static/console.webp" srcset="/static/console-720.webp 720w, /static/console.webp 1440w" sizes="(max-width: 900px) 92vw, 620px" width="1440" height="900" loading="lazy" decoding="async" alt="The search console during a run: a map of gateways, a base camp and range rings on the left, with the options panel on the right and a playback bar along the bottom."></figure>
           </div>
-          <div class="cta"><button class="primary" data-go="console">Open the console</button></div>
+          <div class="cta"><button type="button" class="primary" data-go="console">Open the console</button></div>
         </div>
       </div>
     </section>
@@ -148,58 +152,79 @@
   </main>
 </div>
 <div id="app">
-  <header id="top">
-    <a class="tb-brand" href="#/" data-go="home" title="Back to the overview"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".45"/><circle cx="16" cy="16" r="8.5" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".7"/><circle cx="16" cy="16" r="3" fill="var(--accent)"/></svg><span><b>CA-TBL</b><small>Search console</small></span></a>
+  <header id="top" aria-label="Console toolbar">
+    <h1 class="sr">CA-TBL search console</h1>
+    <a class="tb-brand" href="/" data-go="home" title="Back to the overview"><svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".45"/><circle cx="16" cy="16" r="8.5" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".7"/><circle cx="16" cy="16" r="3" fill="var(--accent)"/></svg><span><b>CA-TBL</b><small>Search console</small></span></a>
     <div class="seg" role="group" aria-label="Scenario">
-      <button id="presetBtn" title="Missing node 7.0 km from the camp, last seen 2.9 km out">Scenario 1</button>
-      <button id="preset2Btn" title="Missing node 4.5 km from the nearest gateway: 3 km beyond its reliable 868 MHz range">Scenario 2</button>
-      <button id="preset3Btn" title="Missing node 2.5 km from the nearest gateway: 1 km beyond its reliable 868 MHz range; 12 search nodes">Scenario 3</button>
-      <button id="clearBtn">Clear</button>
+      <button type="button" id="presetBtn" title="Missing node 7.0 km from the camp, last seen 2.9 km out">Scenario 1</button>
+      <button type="button" id="preset2Btn" title="Missing node 4.5 km from the nearest gateway: 3 km beyond its reliable 868 MHz range">Scenario 2</button>
+      <button type="button" id="preset3Btn" title="Missing node 2.5 km from the nearest gateway: 1 km beyond its reliable 868 MHz range; 12 search nodes">Scenario 3</button>
+      <button type="button" id="clearBtn">Clear</button>
+    </div>
+    <div class="seg collapse-seg" role="group" aria-label="Rubble scenarios, shown in 3D">
+      <button type="button" id="collapse20Btn" title="A factory collapse: 20 workers buried 0.5 to 3.5 m under a 30 m by 30 m rubble pile, four stations round it, two searchers on top. Shown in 3D and in 2D. Geometry as in docs/HANDOFF_COLLAPSE_MULTIWORKER.md, section 6.1 (DD 39); the footprint, height and depth range are placeholders there, not sourced scenario choices.">Collapse &middot; 20 workers</button>
+      <button type="button" id="collapse1Btn" title="The same collapse with one buried worker (worker 1 of the 20-worker run, same place), run with the repository's PIN_ONE_WORKER settings.">Collapse &middot; 1 worker</button>
     </div>
     <div class="tb-run">
-      <button id="startBtn" class="primary">Start run</button>
-      <button id="stopBtn" disabled>Stop</button>
+      <button type="button" id="startBtn" class="primary">Start run</button>
+      <button type="button" id="stopBtn" disabled>Stop</button>
       <button id="panelBtn" type="button" class="icon" aria-controls="side" aria-expanded="true" title="Hide or show the side panel">Panel</button>
     </div>
   </header>
-  <div id="mapWrap">
+  <main id="mapWrap" aria-label="Map">
     <canvas id="map"></canvas>
+    <canvas id="map3d" hidden></canvas>
+    <div id="viewSwitch" class="float" hidden>
+      <div class="seg" role="group" aria-label="View"><button id="v2d" type="button" aria-pressed="false">2D</button><button id="v3d" type="button" aria-pressed="true">3D</button></div>
+      <div class="v3tools" id="v3tools">
+        <span class="lab">Rubble loss</span>
+        <div class="seg" role="group" aria-label="Radio band for the layer colours"><button type="button" data-band="868" aria-pressed="false">868 MHz</button><button type="button" data-band="2440" aria-pressed="true">2.44 GHz</button><button type="button" data-band="7990" aria-pressed="false">UWB</button></div>
+        <span class="tail"><label class="lab" for="exag">Heights</label>
+        <select id="exag" title="Vertical exaggeration. 1x is true scale: the pile is 3.66 m high on a 30 m footprint, so it looks flat. The side view is always to scale in depth."><option value="1">&times;1 (true)</option><option value="3" selected>&times;3</option><option value="6">&times;6</option></select>
+        <button id="v3reset" type="button" class="icon" title="Reset the camera">Reset</button></span>
+      </div>
+    </div>
+    <div id="section" class="float" hidden>
+      <header><span>Side view</span><small>looking along y &middot; depth to scale</small></header>
+      <canvas id="secCv"></canvas>
+      <div class="foot" id="secFoot"></div>
+    </div>
     <div id="tip" class="float"></div>
     <div id="banner" class="float"></div>
     <div id="scale"><span id="scaleTxt"></span><div id="scaleBar"></div></div>
     <div id="zoom" class="float">
-      <button id="zIn" title="Zoom in">+</button><button id="zOut" title="Zoom out">−</button><button id="zFit" title="Fit and follow the action">⤢</button>
+      <button type="button" id="zIn" title="Zoom in">+</button><button type="button" id="zOut" title="Zoom out">−</button><button type="button" id="zFit" title="Fit and follow the action">⤢</button>
     </div>
     <div id="bar" class="float">
       <div class="top">
-        <button id="playBtn" class="primary" disabled style="min-width:74px">Play</button>
-        <select id="speed" title="Playback speed">
+        <button type="button" id="playBtn" class="primary" disabled style="min-width:74px">Play</button>
+        <select id="speed" title="Playback speed" aria-label="Playback speed">
           <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1">1× real time</option>
           <option value="5">5×</option><option value="25" selected>25×</option><option value="100">100×</option><option value="400">400×</option>
         </select>
         <div id="tlWrap">
           <canvas id="tierStrip" title="Radio in use across the run: grey 868 MHz, blue 2.4 GHz, pink UWB. Click to jump there."></canvas>
-          <input id="timeline" type="range" min="0" max="0" value="0" disabled>
+          <input id="timeline" aria-label="Playback position" type="range" min="0" max="0" value="0" disabled>
         </div>
         <div id="jumps">
-          <span class="j" title="Periods on 2.4 GHz (LoRa 2.4). Jumps land a few seconds before the switch."><i style="background:#38bdf8"></i>2.4 GHz<span class="n" id="n24">0</span><button id="p24" title="Previous switch onto 2.4 GHz">◀</button><button id="x24" title="Next switch onto 2.4 GHz">▶</button></span>
-          <span class="j" title="Periods on UWB. Jumps land a few seconds before the switch."><i style="background:#f472b6"></i>UWB<span class="n" id="nUwb">0</span><button id="pUwb" title="Previous switch onto UWB">◀</button><button id="xUwb" title="Next switch onto UWB">▶</button></span>
+          <span class="j" title="Periods on 2.4 GHz (LoRa 2.4). Jumps land a few seconds before the switch."><i style="background:#38bdf8"></i>2.4 GHz<span class="n" id="n24">0</span><button type="button" id="p24" title="Previous switch onto 2.4 GHz">◀</button><button type="button" id="x24" title="Next switch onto 2.4 GHz">▶</button></span>
+          <span class="j" title="Periods on UWB. Jumps land a few seconds before the switch."><i style="background:#f472b6"></i>UWB<span class="n" id="nUwb">0</span><button type="button" id="pUwb" title="Previous switch onto UWB">◀</button><button type="button" id="xUwb" title="Next switch onto UWB">▶</button></span>
         </div>
       </div>
       <div id="hud"></div>
     </div>
-  </div>
+  </main>
   <aside id="side" aria-label="Console options">
     <div class="tabs" role="tablist" aria-label="Options">
-      <button role="tab" id="tab-place" aria-controls="pane-place" aria-selected="true" data-tab="place">Place</button>
-      <button role="tab" id="tab-run" aria-controls="pane-run" aria-selected="false" data-tab="run" tabindex="-1">Run</button>
-      <button role="tab" id="tab-net" aria-controls="pane-net" aria-selected="false" data-tab="net" tabindex="-1">Network</button>
-      <button role="tab" id="tab-view" aria-controls="pane-view" aria-selected="false" data-tab="view" tabindex="-1">View</button>
-      <button role="tab" id="tab-nodes" aria-controls="pane-nodes" aria-selected="false" data-tab="nodes" tabindex="-1">Nodes</button>
+      <button type="button" role="tab" id="tab-place" aria-controls="pane-place" aria-selected="true" data-tab="place">Place</button>
+      <button type="button" role="tab" id="tab-run" aria-controls="pane-run" aria-selected="false" data-tab="run" tabindex="-1">Run</button>
+      <button type="button" role="tab" id="tab-net" aria-controls="pane-net" aria-selected="false" data-tab="net" tabindex="-1">Network</button>
+      <button type="button" role="tab" id="tab-view" aria-controls="pane-view" aria-selected="false" data-tab="view" tabindex="-1">View</button>
+      <button type="button" role="tab" id="tab-nodes" aria-controls="pane-nodes" aria-selected="false" data-tab="nodes" tabindex="-1">Nodes</button>
     </div>
     <div class="panes">
       <section role="tabpanel" id="pane-place" aria-labelledby="tab-place">
-        <h3>Drag onto the map</h3>
+        <h2>Drag onto the map</h2>
         <div class="palette">
           <div class="pal" draggable="true" data-kind="gateway"><span class="ico gw"></span><div>Gateway<small>drag onto the map · at least 3</small></div></div>
           <div class="pal" draggable="true" data-kind="missing" title="One missing node. It stays where you drop it (--speed=0). If you don't place one, the simulator picks its start."><span class="ico missing"></span><div>Missing node<small>drag onto the map · one</small></div></div>
@@ -210,26 +235,26 @@
         <p class="hint">Or load a ready scenario from the bar above. Double-click an item on the map to remove it.</p>
       </section>
       <section role="tabpanel" id="pane-run" aria-labelledby="tab-run" hidden>
-        <h3>Search</h3>
+        <h2>Search</h2>
         <div class="group">
           <label class="check" style="margin-bottom:6px"><input id="campOn" type="checkbox"> Base camp (the search starts here)</label>
           <div class="grid2">
-            <div class="field">Camp position <input id="campFrac" type="number" value="0.3" min="0.05" max="0.95" step="0.01" title="--baseCampFrac: puts the camp at (f × map half-size, f × map half-size). Typing here replaces a dragged camp."></div>
-            <div class="field">Search nodes <input id="nFinders" type="number" value="6" min="0" max="388" title="Every searcher moves toward the latest location the party holds, each to its own point on that location's uncertainty circle; one that ranges the missing node directly within 15 m stops and stays"></div>
+            <label class="field">Camp position <input id="campFrac" type="number" value="0.3" min="0.05" max="0.95" step="0.01" title="--baseCampFrac: puts the camp at (f × map half-size, f × map half-size). Typing here replaces a dragged camp."></label>
+            <label class="field">Search nodes <input id="nFinders" type="number" value="6" min="0" max="388" title="Every searcher moves toward the latest location the party holds, each to its own point on that location's uncertainty circle; one that ranges the missing node directly within 15 m stops and stays"></label>
           </div>
-          <div class="field">…of which stay back <input id="relays" type="number" value="0" min="0" title="--finderRelays: these search nodes form a relay chain from the camp toward the searchers (needs a base camp)"></div>
-          <div class="field wide">Missing node's last known position
-        <select id="prior"><option value="unknown">Unknown (map centre)</option><option value="camp">The last known position (or the camp)</option></select></div>
+          <label class="field">…of which stay back <input id="relays" type="number" value="0" min="0" title="--finderRelays: these search nodes form a relay chain from the camp toward the searchers (needs a base camp)"></label>
+          <label class="field wide">Missing node's last known position
+        <select id="prior"><option value="unknown">Unknown (map centre)</option><option value="camp">The last known position (or the camp)</option></select></label>
         </div>
-        <h3>Simulation</h3>
+        <h2>Simulation</h2>
         <div class="group"><div class="grid2">
-          <div class="field">Map half-size (m) <input id="boxHalf" type="number" value="340" min="50" step="10"></div>
-          <div class="field">Duration (s) <input id="duration" type="number" value="600" min="10" step="10"></div>
-          <div class="field">Seed <input id="seed" type="number" value="7" min="1"></div>
+          <label class="field">Map half-size (m) <input id="boxHalf" type="number" value="340" min="50" step="10"></label>
+          <label class="field">Duration (s) <input id="duration" type="number" value="600" min="10" step="10"></label>
+          <label class="field">Seed <input id="seed" type="number" value="7" min="1"></label>
         </div></div>
       </section>
       <section role="tabpanel" id="pane-net" aria-labelledby="tab-net" hidden>
-        <h3>How nodes talk</h3>
+        <h2>How nodes talk</h2>
         <div class="switches">
           <label class="meshSwitch" title="--meshLinks: Off (star) = each node exchanges packets only with gateways and searchers. On (full mesh) = every node pair can talk; slower (~20 min per run, 1-3 GB memory) and measured worse.">
         <input id="meshOn" type="checkbox"><span class="knob"></span>
@@ -250,22 +275,22 @@
         </div>
       </section>
       <section role="tabpanel" id="pane-view" aria-labelledby="tab-view" hidden>
-        <h3>Playback</h3>
+        <h2>Playback</h2>
         <div class="group">
-          <div class="field wide">On each advancement
-        <select id="onAdv"><option value="slow" selected>Slow down &amp; highlight</option><option value="pause">Pause</option><option value="none">Keep going</option></select></div>
+          <label class="field wide">On each advancement
+        <select id="onAdv"><option value="slow" selected>Slow down &amp; highlight</option><option value="pause">Pause</option><option value="none">Keep going</option></select></label>
           <label class="check"><input id="showPk" type="checkbox" checked> Show this moment's packets</label>
           <label class="check"><input id="showSig" type="checkbox" checked> Show the estimate's search area</label>
           <label class="check"><input id="showRange" type="checkbox" checked> Show gateway range (estimate)</label>
           <label class="check"><input id="showRelayRange" type="checkbox" checked> Show relay range (estimate)</label>
         </div>
-        <h3>On the map</h3>
+        <h2>On the map</h2>
         <div id="legend" class="legend"><header id="legendHead"><span>Legend</span><span id="legendToggle">hide</span></header><div class="items" id="legendItems"></div></div>
-        <h3>Range test</h3>
+        <h2>Range test</h2>
         <div class="note" id="rangeNote">Gateway range: measuring with the simulator's range test…</div>
       </section>
       <section role="tabpanel" id="pane-nodes" aria-labelledby="tab-nodes" hidden>
-        <h3>Nodes <span class="sub">click one for its packet log</span></h3>
+        <h2>Nodes <span class="sub">click one for its packet log</span></h2>
         <div id="nodeList"></div>
       </section>
     </div>
@@ -274,10 +299,10 @@
     </div>
   </aside>
 </div>
-<div id="modal"><div class="box">
-  <header><b id="mTitle"></b>
-    <div class="row"><select id="mFilter" style="width:auto"><option value="all">All packets</option><option value="ok">Delivered</option><option value="bad">Failed</option></select>
-    <button id="mClose">Close</button></div></header>
+<div id="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle"><div class="box">
+  <div class="mhead"><b id="mTitle"></b>
+    <div class="row"><select id="mFilter" aria-label="Filter the packet log" style="width:auto"><option value="all">All packets</option><option value="ok">Delivered</option><option value="bad">Failed</option></select>
+    <button type="button" id="mClose">Close</button></div></div>
   <div class="body"><div id="mSummary" style="padding:10px 0;color:var(--mute)"></div><table><thead><tr><th>t (s)</th><th>from</th><th>to</th><th>radio</th><th>type</th><th>outcome</th><th>rx dBm</th><th>payload</th></tr></thead><tbody id="mRows"></tbody></table></div>
 </div></div>
 <script>
@@ -503,6 +528,7 @@ function draw(){
   }
   // no border: zoomed out, the map is one blue field (panning still stops at the area's edge)
   scaleBar();
+  drawPile2D();
   drawGatewayRanges();
 
   const c = curCycle(), hl = hlActive() ? highlight.ids : null, pulse = 0.5 + 0.5 * Math.sin(now / 260), camp = campXY();
@@ -607,6 +633,20 @@ function draw(){
 // GATEWAY RANGE (estimate): the simulator's own range test (--probe, served by /api/ranges): the
 // distance at which 80 % (solid ring) and 50 % (dashed ring) of packets still arrive, for 868 MHz
 // (blue) and 2.4 GHz (cyan). Reception is decided per packet, so these are guides, not edges.
+// The rubble pile's footprint on the 2-D map (collapse scenarios): hatched, with a label. Edit mode uses the server's
+// geometry; a run uses what the simulator wrote to deployment.json.
+function drawPile2D(){
+  const c = mode === "sim" ? deployment && deployment.collapse : (collapseCfg && collapseGeom);
+  if (!c) return;
+  const [x0, y0] = toPx(-c.footX / 2, c.footY / 2), w = c.footX * cam.s, h = c.footY * cam.s;
+  ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, w, h); ctx.fillStyle = "rgba(190, 150, 100, 0.10)"; ctx.fill(); ctx.clip();
+  ctx.strokeStyle = "rgba(190, 150, 100, 0.22)"; ctx.lineWidth = 1; ctx.beginPath();
+  for (let k = -h; k < w; k += 10) { ctx.moveTo(x0 + k, y0 + h); ctx.lineTo(x0 + k + h, y0); }
+  ctx.stroke(); ctx.restore();
+  ctx.strokeStyle = "rgba(210, 170, 120, 0.7)"; ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5; ctx.strokeRect(x0, y0, w, h); ctx.setLineDash([]);
+  ctx.fillStyle = "rgba(220, 185, 140, 0.9)"; ctx.font = "11px system-ui, sans-serif";
+  ctx.fillText(`rubble pile ${c.footX} × ${c.footY} m, ${c.pileH} m high`, x0 + 6, y0 - 6);
+}
 let ranges = null;
 const RANGE_COL = { "868": "#60a5fa", "2p4": "#22d3ee" };
 function drawGatewayRanges(){
@@ -778,9 +818,23 @@ function loadPreset(P){
   cam.follow = true; editChanged();
   setStatus(P.status);
 }
-$("presetBtn").onclick = () => loadPreset(PRESET);
-$("preset2Btn").onclick = () => loadPreset(PRESET2);
-$("preset3Btn").onclick = () => loadPreset(PRESET3);
+// ---- collapse (rubble) scenarios, DD 39: a pile with buried workers, four stations round it; the geometry is the server's ----
+let collapseCfg = null, collapseGeom = null;
+fetch("/api/collapse").then(r => r.json()).then(d => { collapseGeom = d.geometry; }).catch(() => {});
+function loadCollapse(n){
+  if (mode === "sim") backToEdit();
+  collapseCfg = { workers: n, bracket: "central" };
+  $("boxHalf").value = 50; $("campOn").checked = false; $("nFinders").value = 2; $("relays").value = 0; $("prior").value = "unknown";
+  $("duration").value = 600; $("seed").value = 5;
+  gateways = [{ x: 0, y: 30 }, { x: -30, y: 0 }, { x: 0, y: -30 }, { x: 30, y: 0 }]; missingPos = null; lkpPos = null; campPos = null;
+  cam.follow = true; editChanged();
+  setStatus(`Collapse scenario loaded: ${n} buried worker${n > 1 ? "s" : ""} (seed 5).\nA ${collapseGeom ? collapseGeom.footX + " m by " + collapseGeom.footY + " m" : "30 m by 30 m"} rubble pile, ${collapseGeom ? collapseGeom.pileH : 3.66} m high, with the worker${n > 1 ? "s" : ""} 0.5 to 3.5 m under its top. Four stations stand round it and two searchers walk on top.\nThe layout is fixed for this scenario. Press Start run, then use 3D to see the layers; 2D still works.`);
+}
+$("collapse20Btn").onclick = () => loadCollapse(20);
+$("collapse1Btn").onclick = () => loadCollapse(1);
+$("presetBtn").onclick = () => { collapseCfg = null; loadPreset(PRESET); };
+$("preset2Btn").onclick = () => { collapseCfg = null; loadPreset(PRESET2); };
+$("preset3Btn").onclick = () => { collapseCfg = null; loadPreset(PRESET3); };
 function pick(px, py){
   if (!world) return null;
   let best = null, bd = 13;
@@ -898,13 +952,14 @@ $("modal").onclick = e => { if (e.target === $("modal")) $("mClose").onclick(); 
 
 // ---------------- run control ----------------
 function setStatus(s){ $("status").textContent = s; }
-$("clearBtn").onclick = () => { if (mode === "edit") { gateways = []; missingPos = null; lkpPos = null; editChanged(); } else backToEdit(); };
+$("clearBtn").onclick = () => { if (mode === "edit") { collapseCfg = null; gateways = []; missingPos = null; lkpPos = null; editChanged(); } else backToEdit(); };
 $("startBtn").onclick = async () => {
   if (gateways.length < MIN_GW) { editChanged(); return; }
   const note = "";
   const camp = $("campOn").checked;
   const body = { gateways, missing: missingPos, lkp: lkpPos, meshLinks: $("meshOn").checked ? "all" : "star", multiHop: $("multiHopOn").checked, gatewayAsk: $("gwAskOn").checked, partyShare: $("partyShareOn").checked, boxHalf: +$("boxHalf").value, duration: +$("duration").value, seed: +$("seed").value,
     nFinders: +$("nFinders").value, finderRelays: +$("relays").value, baseCampFrac: camp ? +$("campFrac").value : 0, campPos: camp && campPos ? campPos : null, prior: $("prior").value };
+  if (collapseCfg) body.collapse = collapseCfg;
   setStatus("Starting the simulator…");
   let r;
   try { r = await fetch("/api/run", { method: "POST", body: JSON.stringify(body) }).then(r => r.json()); }
@@ -914,7 +969,7 @@ $("startBtn").onclick = async () => {
   foundEv = null; foundShown = false; fixes = {}; milestonesSeen = new Set(); anchorEv = [];
   cursor = 0; acc = 0; slowUntil = -1; lastAlertAt = -1e9; quietUntil = 0; everFresh = {}; revealed = false; highlight = null; prevFresh = {}; setPlaying(true); cam.follow = true;
   $("startBtn").disabled = true; $("stopBtn").disabled = false; $("playBtn").disabled = false; $("timeline").disabled = false;
-  $("clearBtn").textContent = "Edit layout"; $("presetBtn").disabled = true; $("preset2Btn").disabled = true; $("preset3Btn").disabled = true; $("banner").style.display = "none";
+  $("clearBtn").textContent = "Edit layout"; $("presetBtn").disabled = true; $("preset2Btn").disabled = true; $("preset3Btn").disabled = true; $("collapse20Btn").disabled = true; $("collapse1Btn").disabled = true; $("banner").style.display = "none";
   computePeriods(); legend(); setStatus(note + "Simulator running (run " + run + ").");
   pollLoop();
 };
@@ -922,7 +977,7 @@ $("stopBtn").onclick = async () => { if (run) await fetch("/api/stop", { method:
 function backToEdit(){
   periods = { 1: [], 2: [] }; setTimeout(() => { computePeriods(); drawStrip(); });
   mode = "edit"; run = null; runCfg = null; setPlaying(false); cam.follow = true;
-  $("stopBtn").disabled = true; $("playBtn").disabled = true; $("timeline").disabled = true; $("presetBtn").disabled = false; $("preset2Btn").disabled = false; $("preset3Btn").disabled = false;
+  $("stopBtn").disabled = true; $("playBtn").disabled = true; $("timeline").disabled = true; $("presetBtn").disabled = false; $("preset2Btn").disabled = false; $("preset3Btn").disabled = false; $("collapse20Btn").disabled = false; $("collapse1Btn").disabled = false;
   $("clearBtn").textContent = "Clear"; $("banner").style.display = "none"; editChanged();
 }
 async function pollLoop(){
@@ -1133,6 +1188,7 @@ fetch("/api/status").then(r => r.json()).then(s => {
   if (!s.simBuilt) setStatus("Simulator not built yet: " + s.sim);
 }).catch(() => setStatus("Open this page through ui/server.py, not as a file."));
 </script>
-<script src="/static/landing.js"></script>
+<script src="/static/landing.js" defer></script>
+<script src="/static/view3d.js" defer></script>
 </body>
 </html>

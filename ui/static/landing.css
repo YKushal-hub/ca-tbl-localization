@@ -18,7 +18,6 @@
 #landing button{font-size:.9375rem;padding:11px 20px;border-radius:var(--radius-m);font-weight:600}
 #landing button:hover:not(:disabled){transform:translateY(-1px)}
 #landing button:active:not(:disabled){transform:none}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .wrap{max-width:1200px;margin:0 auto;padding:0 clamp(16px,4vw,48px)}
 
 /* top bar */

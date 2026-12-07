@@ -1567,3 +1567,26 @@ and ROAD3F4. The owner made DD 78 a default.
   `PIN_PRE_DD80` against the old preset: 218 CSVs identical. Open-site preset against the old preset with `--finderDigestBothLora=true`: 218 identical (four
   DD78 lines). Collapse preset against the old preset: 133 identical, and with an explicit `--finderDigestBothLora=true` also 133 identical (no DD78 line).
   `spec_profile.txt` lists `finderDigestBothLora=true` in both, as DD 77's `sigmaShadow`. G158 passes.
+
+## 81. The collapse World in `deployment.json`, and a 3-D view in the console (output only; 2026-12-08)
+
+The console showed every run on a flat x-y map. A collapse run (`--collapse`, DD 39) is not flat: workers lie 0.5 to 3.5 m under a pile 3.66 m high, searchers
+walk on its top, the stations stand on 15 m masts, and the rubble the signal crosses depends on depth (DD 36-37). The console had no way to see that: `nodes_*.csv` carries
+only x and y, and nothing written to the run directory said where the pile was.
+- **What the simulator writes.** With `--collapse --vizEvents`, `deployment.json` gains one `"collapse"` object: the footprint, the pile height, the depth range, the
+  bracket, the seed, the surveyed mast height (15 m, `HorizontalRange`), the carried-device height (1.5 m), and for each worker its id, x, y, z and depth, taken from
+  `CollapseBuriedPos(seed, k)` (the same call the run places the worker with: the measured tag is node 1, peer k is node 1 + k). It draws no random number and
+  changes nothing else. Without `--collapse` the file is what it was.
+- **Checked (this build against the one before it; seed 7, `--specProfile`, `ca_tbl_full`, 150 s, `--trace --vizEvents`, no collapse):** 61 files in each
+  directory, all byte-identical but `run_id.txt` (the build stamp). A collapse run's block was read back: worker 1 is at (12.5956, 11.8802), the place its trace's
+  `trueX, trueY` give.
+- **The console** (`ui/`): two scenario buttons, **Collapse - 20 workers** and **Collapse - 1 worker** (the 1-worker run uses `PIN_ONE_WORKER` from
+  `scripts/preset_pins.sh`, read at run time); `GET /api/collapse` returns the geometry; the 2-D map draws the pile's footprint; and a 2D / 3D switch (default 3D for a collapse run)
+  shows the pile in layers, coloured by the rubble loss accumulated from the top at a chosen band (868 MHz, 2.44 GHz, UWB), with the buried workers at their true depth, each
+  worker's filter estimate (a ring on the surface, joined to the true place by a line: the filters are 2-D, so depth is not estimated), the searchers on top with their trails,
+  the stations on their masts, and the packets of the current cycle. A side view (x against depth, depth to scale and stretched vertically, said so on its face) is beside it.
+  The rubble loss per metre is the World's own number, computed in `ui/static/view3d.js` from the constants and formulas of `ca-tbl-rubble-world.cc` (rows OES-LAYER-*,
+  OES-MEAS-80, ITU2040-T3-CONC, ETA-*, UWB8-HIGH); a change there needs the same change in that file.
+- **What it is not.** Ground truth (solid markers, layer colours) and belief (rings) are drawn apart on purpose. The pile's footprint, height and depth range are
+  DD 39's placeholders, not sourced scenario choices, and the console says so in the button's tooltip. Heights are drawn x3 by default (x1 is true scale; the pile then looks flat),
+  and the page says which. No result changes, and no preset.
