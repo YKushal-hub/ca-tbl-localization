@@ -11,13 +11,29 @@ the method in three steps, and what the evaluation supports). **Open console** (
 console below; **Overview** in the console's header goes back. The two are one HTML file and one script; the
 console's script is unchanged except for the three fills in `draw()` that paint the map background and grid.
 
-The look is glass surfaces over a deep blue field, with soft raised and inset controls. `ui/static/` holds
-`app.css` (console), `landing.css` and `landing.js` (overview, view routing, the 3D hero scene and the small
-console mark) and `vendor/three.min.js` (three.js 0.128.0, MIT, licence beside it). `server.py` serves that
-directory and nothing else. The 3D scenes fall back to a CSS drawing without WebGL, stop when the console is open
-or the tab is hidden, and honour `prefers-reduced-motion`. The overview's reach figures come from `/api/ranges`
-(the simulator's `--probe`, default configuration); its evaluation figures are the paper's evaluated
-configuration (PRESET-5) and are labelled as such.
+The look is a night field table: blue-black slate, warm paper text and one lamp-amber accent, used only for the primary
+action and the focus ring. Colour is otherwise kept for data (gateway blue, searcher green, lost node red, relay violet,
+camp amber, and the three tier colours). The console is a top bar (scenario buttons, Start, Stop, a Panel toggle), the map,
+and a side panel with five tabs, one pane visible at a time: **Place** (drag items onto the map), **Run** (camp, search
+nodes, map size, duration, seed), **Network** (the four switches), **View** (playback options, the legend, the range
+test) and **Nodes** (click one for its packet log). The status line sits under the tabs; click it to read all of it. The
+overview is a serif-led page: the headline and a full-width schematic, then four numbered sheets (radios on a log-scale
+reach chart with a table, the method in three steps, the console with a real screenshot, and the evidence as a dot plot
+against the 0.95 requirement). `ui/static/` holds `app.css` (tokens and the console), `landing.css` (overview) and
+`landing.js` (view routing, tabs, panel toggle, measured reach, one effect); `static/console.png` is a screenshot of this
+console during a run. Depth is a system, not decoration: one light source above, and every surface is on one of five levels (the page and map;
+sunken wells for inputs, the status line and chart tracks; elev-1 resting surfaces; elev-2 raised controls and bars; elev-3
+floating objects such as the schematic and the screenshot; elev-4 overlays). Each raised level is two or three stacked,
+slate-tinted shadows plus a 1 px light edge, interactive things rise one level on hover, and large surfaces take a soft
+gradient from the light and a grain of about 2.5 %. On the overview the sheets are plates, the first slides under the
+schematic, and the console screenshot has a second window stacked behind it. On the console the map has a vignette and
+the top bar and side panel cast onto it. There are no external fonts or libraries and no WebGL. Tokens are at the top of `app.css`: OKLCH
+colour roles with hex fallbacks, a 4 px spacing scale, three radii, three elevation levels, three durations. The one effect
+is a flashlight over the overview's schematic: at rest the picture is fully lit; while a fine pointer is over it the lights
+go down and the pointer is the lamp; when the pointer leaves, everything comes back. Touch and reduced motion get no
+effect, and a button turns it off. All of its content is in the DOM. The console has no decorative effect. `server.py`
+serves that directory and nothing else. The overview's reach figures come from `/api/ranges` (the simulator's `--probe`,
+default configuration); its evaluation figures are the paper's evaluated configuration (PRESET-5) and are labelled as such.
 
 ## Run it
 
