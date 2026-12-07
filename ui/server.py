@@ -18,6 +18,7 @@ Standard library only. Run from anywhere:
 """
 import argparse
 import csv
+import gzip
 import io
 import json
 import os
@@ -31,7 +32,7 @@ from urllib.parse import parse_qs, urlparse
 UI_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.realpath(os.path.join(UI_DIR, "static"))  # the only directory served as files
 STATIC_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".txt": "text/plain; charset=utf-8",
-                ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2"}
+                ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2"}
 REPO = os.path.dirname(UI_DIR)
 RUNS_DIR = os.path.join(UI_DIR, "runs")  # NOT results/: that tree is tracked evidence
 SIM = os.path.join(REPO, "build", "scratch", "ns3.47-ca_tbl_causal_sim-optimized")
@@ -529,27 +530,45 @@ def start_run(body):
     return {"run": rid, "cmd": " ".join(cmd), "config": run.config}
 
 
+# Headers every response carries. The page has one inline script and inline styles, so script and style allow
+# 'unsafe-inline'; nothing is loaded from another origin, nothing may frame the page, and the browser may not guess types.
+SECURITY_HEADERS = (
+    ("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+                                "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"),
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "no-referrer"),
+)
+COMPRESSIBLE = ("text/", "application/json", "image/svg+xml", "text/javascript")
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def send_json(self, obj, code=200):
-        b = json.dumps(obj, separators=(",", ":")).encode()
+    def send_body(self, b, kind, code=200, extra=()):
+        """One response: security headers, and gzip for text when the browser accepts it."""
+        enc = None
+        if len(b) > 512 and kind.startswith(COMPRESSIBLE) and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+            b, enc = gzip.compress(b, 6), "gzip"
         self.send_response(code)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(b)))
+        if enc:
+            self.send_header("Content-Encoding", enc)
+            self.send_header("Vary", "Accept-Encoding")
+        for k, v in SECURITY_HEADERS + tuple(extra):
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(b)
+
+    def send_json(self, obj, code=200):
+        self.send_body(json.dumps(obj, separators=(",", ":")).encode(), "application/json", code)
 
     def do_GET(self):
         u = urlparse(self.path)
         if u.path in ("/", "/index.html"):
-            b = open(os.path.join(UI_DIR, "index.html"), "rb").read()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(b)))
-            self.end_headers()
-            self.wfile.write(b)
+            self.send_body(open(os.path.join(UI_DIR, "index.html"), "rb").read(), "text/html; charset=utf-8",
+                           extra=(("Cache-Control", "no-cache"),))
             return
         if u.path.startswith("/static/"):
             # Files under ui/static only: the path is resolved and must stay inside it, and the type
@@ -559,13 +578,7 @@ class H(BaseHTTPRequestHandler):
             if not full.startswith(STATIC_DIR + os.sep) or kind is None or not os.path.isfile(full):
                 self.send_json({"error": "not found"}, 404)
                 return
-            b = open(full, "rb").read()
-            self.send_response(200)
-            self.send_header("Content-Type", kind)
-            self.send_header("Content-Length", str(len(b)))
-            self.send_header("Cache-Control", "no-cache")
-            self.end_headers()
-            self.wfile.write(b)
+            self.send_body(open(full, "rb").read(), kind, extra=(("Cache-Control", "no-cache"),))
             return
         if u.path == "/api/collapse":
             self.send_json({"geometry": dict(COLLAPSE_GEOMETRY, mastH=15, carryH=1.5)})

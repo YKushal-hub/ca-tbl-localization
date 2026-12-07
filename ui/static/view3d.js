@@ -226,11 +226,13 @@
   function drawHud(S, A, Lmax) {
     const G = S.geom;
     g.font = "12px system-ui, sans-serif"; g.fillStyle = "rgba(230,225,210,0.75)";
+    const band = view.band === 7990 ? "UWB 7.99 GHz" : (view.band / 1000).toFixed(view.band === 868 ? 3 : 2) + " GHz";
     const lines = [
-      `Rubble loss at ${view.band === 7990 ? "UWB 7.99 GHz" : (view.band / 1000).toFixed(view.band === 868 ? 3 : 2) + " GHz"}: ${A.toFixed(1)} dB per metre of pile (${G.bracket} bracket), ${Lmax.toFixed(0)} dB through the whole pile`,
-      `Heights drawn ×${view.exag}${view.exag === 1 ? " (true scale)" : ""}; the pile is ${G.pileH} m high on a ${G.footX} × ${G.footY} m footprint`
+      `Rubble loss at ${band}: ${A.toFixed(1)} dB per metre of pile`,
+      `${G.bracket} bracket; ${Lmax.toFixed(0)} dB through the whole pile`,
+      `Heights ×${view.exag}${view.exag === 1 ? " (true scale)" : ""}: the pile is ${G.pileH} m high on ${G.footX} × ${G.footY} m`
     ];
-    lines.forEach((t, i) => g.fillText(t, 16, H - 150 - (lines.length - 1 - i) * 17));
+    lines.forEach((t, i) => g.fillText(t, 16, H - 172 - (lines.length - 1 - i) * 17));
   }
 
   // ---------- the side view: looking along y, depth to scale, stretched vertically ----------
