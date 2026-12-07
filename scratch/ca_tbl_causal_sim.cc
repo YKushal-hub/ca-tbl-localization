@@ -24468,7 +24468,31 @@ main(int argc, char* argv[])
                 }
                 dj << "]" << (ti + 1 < CA_TBL_TIER_COUNT ? "," : "") << "\n";
             }
-            dj << "  }\n}\n";
+            dj << "  }";
+            if (g_collapse.on)
+            {
+                // DD 81. OUTPUT ONLY, and only with --collapse --vizEvents: the World's geometry for the console's
+                // 3-D view (docs/DESIGN_DECISIONS.md DD 81). It writes what the engines were given and draws no
+                // random number, so a run without --collapse writes the same deployment.json as before. Workers
+                // are numbered as the run numbers them: the measured tag is node 1, peer k is node 1 + k.
+                // mastH: surveyed gateway masts are 15 m (see HorizontalRange); carryH: a carried device is 1.5 m
+                // above the ground, or above the pile's top inside its footprint (CollapseStandZ).
+                dj << ",\n  \"collapse\": {\n";
+                dj << "    \"footX\": " << g_collapse.footX << ", \"footY\": " << g_collapse.footY
+                   << ", \"pileH\": " << g_collapse.pileH << ",\n";
+                dj << "    \"depthMin\": " << g_collapse.depthMin << ", \"depthMax\": " << g_collapse.depthMax
+                   << ", \"bracket\": \"" << g_collapse.bracket << "\",\n";
+                dj << "    \"mastH\": 15, \"carryH\": 1.5, \"seed\": " << seedStart << ",\n";
+                dj << "    \"workers\": [";
+                for (uint32_t k = 0; k < nTagsArg; ++k)
+                {
+                    const Vector b = CollapseBuriedPos(seedStart, k);
+                    dj << (k ? ", " : "") << "{\"id\": " << (1 + k) << ", \"x\": " << b.x << ", \"y\": " << b.y
+                       << ", \"z\": " << b.z << ", \"depth\": " << (g_collapse.pileH - b.z) << "}";
+                }
+                dj << "]\n  }";
+            }
+            dj << "\n}\n";
         }
     }
 
