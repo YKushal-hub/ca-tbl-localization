@@ -121,6 +121,7 @@ status was checked against the code, or against the preset's setting list
 | S.1 shadowing per link only | RECORDED (2026-12-10) | two nodes 1 m apart get independent shadowing to one gateway; a cross-link field is an engine change (CAMPAIGN) |
 | S.2 antenna gain half-applied | DECISION (2026-12-10) | the zeroed `antennaGainDb` still reaches capture/interference and the adaptive learner on all three tiers; wire it in or take it out of both (every result moves) |
 | S.3 dead NLOS parameters | RECORDED (2026-12-10) | `buildingPenetrationDb`, `floorLossDbPerFloor`, `defaultNumberOfFloors` parsed, read by no engine code |
+| S.4 `test-features-physical-validation.cc` | CLOSED (2026-12-10): retired | never compiled in recorded history; deleted, not ported |
 
 **What "finished" means here.** Every row is CLOSED, PRESET, RECORDED, or a DECISION with its
 question stated. Open engineering is N.3. RESEARCH and CAMPAIGN rows
@@ -5002,4 +5003,15 @@ directivity on `AntennaSubmodule` and pins the telemetry zero.
 outdoor NLOS penalty is min(nlosAttenuation + diffraction, μ + 3σ) (`lora-nlos-submodule.cc`), and indoor entry
 losses are separate tier-2 state (`buildingEntryDb` and the rest). TEST 14 expected 12 + 8 dB from them and got 15,
 which is 10 + 5. A reader who sets these in a YAML profile changes nothing.
+
+### S.4 `test/test-features-physical-validation.cc` — retired, not built
+The file (suite `physics-features-validation`, six cases) was never in `CMakeLists.txt` `TEST_SOURCES`, so it was never
+compiled. Added to `TEST_SOURCES` in a scratch build of `63762e11a`, with its two pre-3.41 enum spellings ported
+(`UNIT`, `TestCase::QUICK`), it still fails with five errors. `AtmosphericParams::Defaults()` and
+`FoliageParams::Defaults()` do not exist (only `DefaultsFor(...)`). `DelaySpreadSubmodule::ComputeDelaySpreadDynamic`
+takes a `LinkPhysicsState&` first, and it already did at `fdc0e7977`. **It has not matched the engine's API at any
+recorded commit**, so none of its expectations were ever observed to hold. Building it would mean writing six new tests
+against today's API, with bounds nobody has checked. That is new work, not a rescue. It is deleted (recoverable from
+git history). Consequence: `HardwareSubmodule::ComputeTemperatureCFO`, already called by no engine path (the 2026-10-21
+note in the CFO entry above), now has no caller at all.
 
