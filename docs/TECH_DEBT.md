@@ -4995,7 +4995,8 @@ change and so a registered campaign.
 that value is the desired-signal power handed to `RegisterActiveTransmission` and `ComputeInterferencePenaltyDb`
 (collision and capture), to the strongest-cluster power, and to `EvaluateAndAdapt`. With the default dipole that is
 +2.15 dB on the capture path only. It is not fixed here: either direction moves every result. The owner's 2.1
-decision (keep the zeroing, 987f5e03b) was taken on the reading that the gain goes nowhere. TEST 22 now tests
+decision (keep the zeroing, 987f5e03b) stands on 2.1's and `RULES.md` §5's description of the gain as discarded,
+which this corrects, so the decision may need revisiting. TEST 22 now tests
 directivity on `AntennaSubmodule` and pins the telemetry zero.
 
 ### S.3 Three NLOS parameters are read by no engine code — RECORDED
@@ -5027,4 +5028,12 @@ fixtures (`scripts/physics_suite_gate_selftest.sh`, ten cases) are canned runner
 wrong suite name. It needs `--enable-tests`. The compile commands of all 1437 non-test sources are identical with and
 without it (`compile_commands.json`, this tree against `catbl-gatefix`; the one difference is a precompiled-header stub,
 `build-support/empty.cc`), so `RULES.md` §3's configure line now carries it.
+
+**Seeds.** `LoRaDistributionSampler` draws from the global stream (1.1), so this suite's statistics move with `RngRun`.
+G193 runs the default (`RngRun=1`), which is deterministic. Swept over `NS_GLOBAL_VALUE=RngRun=1..50` on 2026-12-10,
+every rewritten assertion passes 50/50, after TEST 11 was changed from one 1 m step to the RMS of 200 (the single step
+failed 2/50). One assertion that was already there fails 2/50: TEST 57's soft-threshold PDR window (0.45, 0.55) over
+1000 draws, at runs 3 and 39 (0.550 and 0.553). It is left as it is, because it is not stale. Binomial noise about a PDR of 0.5 would put that window 3.2 standard
+errors out on each side, about 0.2 % failures, not 4 %. So either the PDR at threshold is not centred on 0.5 or the
+draws are not independent. The cause is not established (RESEARCH). A run that is not the default can turn G193 red.
 
