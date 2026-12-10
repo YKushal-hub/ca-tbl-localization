@@ -368,10 +368,15 @@ void LoRaPhysicsEngineTest::DoRun()
         cfg.nlos.enabled = false; // outdoor-to-outdoor suburban links (no indoor building penetration)
         engine.Initialize(cfg);
         double snrSum = 0.0;
+        double closedFormSum = 0.0;
         int count = 1000;
+        // Both ends move together, so every link is 300 m horizontal (300.9 m slant), not 300-500 m.
+        const double n = cfg.propagation.pathLossExponent.mean; // ENV_SUBURBAN: 2.75, fixed
+        const double lambda = 299792458.0 / cfg.propagation.frequencyHz;
+        const double fspl1m = 20.0 * std::log10(4.0 * M_PI * 1.0 / lambda);
         for (int i = 0; i < count; ++i) {
             Vector tx(i * 0.2, 0, 1.5);
-            Vector rx(300.0 + i * 0.2, 0, 25.0); // 300m - 500m suburban outdoor links
+            Vector rx(300.0 + i * 0.2, 0, 25.0);
             PhysicsResult res = engine.ProcessTransmission(1000 + i, 1, tx, rx, 14.0, 7, 125000.0, 0, Seconds(i * 0.1));
             // Stale since fdc0e7977 (127 of these 1000 failed there and on main): the engine reports SNR
             // unclamped on purpose (lora-physics-engine.cc, step 18: "Telemetry reported SNR unclamped",
@@ -382,11 +387,20 @@ void LoRaPhysicsEngineTest::DoRun()
             // tx power - totalLossDb - noise floor (that differs by the 0.4-0.8 dB IQ term here).
             NS_TEST_ASSERT_MSG_EQ_TOL(res.finalSNRDb, res.rawSNRDb, 1e-9, "Reported SNR differs from the raw SNR (a clamp or bound was applied)");
             NS_TEST_ASSERT_MSG_EQ_TOL(res.finalSNRDb, res.rxPowerDbm - res.noiseFloorDbm, 1e-9, "Reported SNR is not rx power - noise floor");
+            const double dx = rx.x - tx.x, dz = rx.z - tx.z;
+            closedFormSum += 14.0 - (fspl1m + 10.0 * n * std::log10(std::sqrt(dx * dx + dz * dz))) - res.noiseFloorDbm;
             snrSum += res.finalSNRDb;
         }
         double meanSnr = snrSum / count;
-        NS_TEST_ASSERT_MSG_GT(meanSnr, -15.0, "Suburban mean SNR is unrealistically low");
-        NS_TEST_ASSERT_MSG_LT(meanSnr, 20.0, "Suburban mean SNR is unrealistically high");
+        double closedForm = closedFormSum / count; // log-distance only: 31.66 dB at 300.9 m
+        // Stale since fdc0e7977 (got 29.3 there and on main): the window [-15, 20] dB cited no source, and
+        // TEST 10 records that the propagation model it was written for (Hata) was replaced by the log-distance
+        // model; the suburban exponent is OURS (ad330b8c0). The check is now against that model's own closed
+        // form: shadowing (clamped -2 sigma / +3 sigma), Rician fading, atmospheric loss and the IQ degradation
+        // add loss on average, so the mean cannot exceed it (0.5 dB slack); 6 dB below it is the size of the one
+        // sensitivity error that passed every check (RULES.md sect 5). Measured at 63762e11a: 29.32 against 31.66 dB, 2.3 below.
+        NS_TEST_ASSERT_MSG_LT(meanSnr, closedForm + 0.5, "Suburban mean SNR exceeds the log-distance closed form");
+        NS_TEST_ASSERT_MSG_GT(meanSnr, closedForm - 6.0, "Suburban mean SNR is > 6 dB below the log-distance closed form");
     }
 
     // ----------------------------------------------------
