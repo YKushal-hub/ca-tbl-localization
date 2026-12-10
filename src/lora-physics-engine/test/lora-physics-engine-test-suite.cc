@@ -334,9 +334,13 @@ void LoRaPhysicsEngineTest::DoRun()
         Vector rx(500, 0, 0);
         
         double penalty = ComputeNLOSPenaltyDb(tx, rx, params, sampler);
-        
-        // Minimum loss should be at least (building penetration + floor loss) = 12 + 8 = 20.0 dB
-        NS_TEST_ASSERT_MSG_GT(penalty, 19.9, "NLOS floor loss and building penetration was not aggregated correctly");
+
+        // Stale since fdc0e7977 (it failed there too, got 15): ComputeNLOSPenaltyDb's non-urban branch
+        // (lora-nlos-submodule.cc) is the outdoor penalty min(nlosAttenuation + diffraction, mu + 3 sigma), the
+        // Normal model that replaced the Poisson compound sum. buildingPenetrationDb, floorLossDbPerFloor and
+        // defaultNumberOfFloors are read by no engine code (TECH_DEBT S.3), so 12 + 8 dB never enters it.
+        // At d = 500 m with a 10 m scale, P_nlos = 1 - exp(-50), so the link is NLOS and the penalty is 10 + 5.
+        NS_TEST_ASSERT_MSG_EQ_TOL(penalty, 15.0, 1e-9, "NLOS penalty is not nlosAttenuation + diffraction (10 + 5 dB)");
     }
 
     // ----------------------------------------------------
