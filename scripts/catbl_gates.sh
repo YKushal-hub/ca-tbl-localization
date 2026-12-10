@@ -451,6 +451,7 @@ finish G11
 # This asserts there is no THIRD case -- a SHA that exists in neither place.
 printf '\n--- G13 sidecar source SHAs resolve ---\n'
 python3 scripts/sidecar_sha_audit.py || fail G13
+bash scripts/sidecar_sha_audit_selftest.sh "$WORK/g13" || fail G13   # negative fixtures (rule 6), added 2026-12-10
 finish G13
 
 # ---------------- G14: the sensitivity tables and their SF index agree
