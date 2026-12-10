@@ -47,5 +47,19 @@ if [ "$rc" -eq 2 ] && grep -q 'tests are not configured' "$T/out.txt"; then
 else
     printf '  G193 FAIL  %-58s exit=%d expected 2\n' "N9 tests not configured (NS3_TESTS OFF)" "$rc"; fail=$((fail + 1))
 fi
+# N10: a relative runner path must resolve against the CALLER's directory. The gate is copied into a repo holding a
+# PASSING stub at fx/runner; the caller's directory holds a FAILING stub at the same relative path. Resolving against
+# the gate's own checkout (the pre-fix behaviour) reads the repo's stub and passes.
+mkdir -p "$T/repo/scripts" "$T/repo/fx" "$T/caller/fx"
+cp "$GATE" "$T/repo/scripts/"
+cp "$(stub n10pass 0 'PASS lora-physics-engine 3.5 s' "  PASS $C 3.5 s")" "$T/repo/fx/runner"
+cp "$(stub n10fail 1 'FAIL lora-physics-engine 3.5 s' "  FAIL $C 3.5 s" "$A")" "$T/caller/fx/runner"
+( cd "$T/caller" && bash "$T/repo/scripts/physics_suite_gate.sh" fx/runner ) > "$T/out.txt" 2>&1; rc=$?
+if [ "$rc" -eq 1 ] && grep -q "runner=$T/caller/fx/runner" "$T/out.txt"; then
+    printf '  G193 ok    %-58s exit=%d\n' "N10 relative runner path, run from another directory" "$rc"; pass=$((pass + 1))
+else
+    printf '  G193 FAIL  %-58s exit=%d expected 1\n' "N10 relative runner path, run from another directory" "$rc"
+    sed 's/^/      /' "$T/out.txt" | head -3; fail=$((fail + 1))
+fi
 printf '  G193 selftest: %d ok, %d wrong\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

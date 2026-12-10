@@ -17,12 +17,19 @@
 # Negative fixtures: scripts/physics_suite_gate_selftest.sh (rule 6).
 set -u
 set -o pipefail
+# A runner given as a relative path means relative to where the caller stands. It used to be resolved after the
+# cd below, against this script's checkout: run from another worktree, it silently ran THIS checkout's runner and
+# reported that binary's verdict (2026-12-10: a PASS for a tree whose suite fails 133 assertions). Fixture N10.
+CALLER=$(pwd)
 cd "$(dirname "$0")/.." || exit 2
 ROOT=$(pwd)
 SUITE=${2:-lora-physics-engine}
 
 if [ $# -ge 1 ]; then
-    RUNNER=$1
+    case $1 in
+        /*) RUNNER=$1 ;;
+        *)  RUNNER=$CALLER/$1 ;;
+    esac
 else
     # The suite exists only when ns-3 was configured with --enable-tests (RULES.md sect 3).
     if ! grep -q '^NS3_TESTS:BOOL=ON' cmake-cache/CMakeCache.txt 2> /dev/null; then
@@ -45,6 +52,7 @@ suite_fail=$(grep -c "^FAIL $SUITE " "$OUT")
 case_pass=$(grep -c '^  PASS ' "$OUT")
 case_fail=$(grep -c '^  FAIL ' "$OUT")
 asserts=$(grep -c ' test="' "$OUT")
+printf '  G193 runner=%s\n' "$RUNNER"
 printf '  G193 suite=%s rc=%d suite_pass=%d suite_fail=%d case_pass=%d case_fail=%d failed_assertions=%d\n' \
     "$SUITE" "$rc" "$suite_pass" "$suite_fail" "$case_pass" "$case_fail" "$asserts"
 
