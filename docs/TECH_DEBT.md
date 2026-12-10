@@ -118,6 +118,9 @@ status was checked against the code, or against the preset's setting list
 | N.59, N.60 | PRESET (2026-10-21, DD 20) | the realistic world is the preset |
 | N.61 magnetometer state | RECORDED | kept as a patch |
 | N.62 5 km tag 0: one precise anchor | PRESET (2026-10-21, DD 21; `--ekf5Window=60`, G152) | 5 km not supported; the endgame gain replicated (EKF5-WINDOW-END −0.8 [−1.4, −0.2]), its availability bound met only at the edge; the default is the owner's |
+| S.1 shadowing per link only | RECORDED (2026-12-10) | two nodes 1 m apart get independent shadowing to one gateway; a cross-link field is an engine change (CAMPAIGN) |
+| S.2 antenna gain half-applied | DECISION (2026-12-10) | the zeroed `antennaGainDb` still reaches capture/interference and the adaptive learner on all three tiers; wire it in or take it out of both (every result moves) |
+| S.3 dead NLOS parameters | RECORDED (2026-12-10) | `buildingPenetrationDb`, `floorLossDbPerFloor`, `defaultNumberOfFloors` parsed, read by no engine code |
 
 **What "finished" means here.** Every row is CLOSED, PRESET, RECORDED, or a DECISION with its
 question stated. Open engineering is N.3. RESEARCH and CAMPAIGN rows
@@ -4960,3 +4963,43 @@ Verified:
 
 **G24's pre-emptions (option B).** Read from a registered contention population, not added seeds: PRESET-3's endgame
 cells, eight finders in pairs.
+
+## S. The `lora-physics-engine` unit suite (2026-12-10)
+
+The ns-3 TestSuite `lora-physics-engine` (`src/lora-physics-engine/test/lora-physics-engine-test-suite.cc`) failed 133
+assertions on main `63762e11a`: 127 at the per-transmission SNR ceiling of TEST 16, and one each for TEST 11, 11b, 14,
+16 (mean SNR), 22 and 65. No gate ran it and no document mentioned it. **It failed with the same 133 assertions and
+the same values at `fdc0e7977`**, the baseline that introduced both the test file and the engine lines involved
+(module-only optimized build of that commit in a throwaway worktree, 2026-12-10). So none of it is a regression. Each
+assertion was stale against an engine choice older than recorded history, and each is now rewritten to what the
+engine states, with the commit and the reason in a comment beside it. No engine code changed. Three things the
+rewrites exposed are engine findings, not test fixes: S.1 to S.3.
+
+### S.1 Shadowing is correlated along one link's track, never across links — RECORDED
+`ShadowingSubmodule` keys its Gudmundson state per (tx, rx) link and decorrelates it on that link's own max(tx, rx)
+displacement (`lora-shadowing-submodule.cc`, unchanged since `fdc0e7977`). TESTs 11, 11b and 65 gave every point its
+own tx node id and expected spatial correlation between them; per link those are independent draws (lag-one −0.014
+and 0.052 against e⁻¹ = 0.368). Moved along one link, the recursion gives 0.371 (submodule) and 0.331 (engine).
+**The limit:** a tag and a finder 1 m apart get independent shadowing to the same gateway, on every tier that uses
+this submodule. `Architecture.md` §4's "Gudmundson spatially-correlated shadowing" is true of one link's track only.
+Whether a result leans on co-located nodes sharing shadowing has not been checked. A cross-link field is an engine
+change and so a registered campaign.
+
+### S.2 The zeroed antenna gain is half-applied — DECISION
+2.1 and `RULES.md` §5 say `antennaGainDb` is computed and then discarded. In all three engines
+(`lora-physics-engine.cc`, `lora-2p4-physics-engine.cc`, `lora-uwb-physics-engine.cc`) the gain is added to
+`effectiveTxPower`. `hwTxVariationDb = (txPower + antGain) − effectiveTxPower` then cancels it out of `rxPowerDbm`, so
+**the link budget does not carry it**. But `preliminaryRxPowerDbm = effectiveTxPower − pathLossDb` does carry it, and
+that value is the desired-signal power handed to `RegisterActiveTransmission` and `ComputeInterferencePenaltyDb`
+(collision and capture), to the strongest-cluster power, and to `EvaluateAndAdapt`. With the default dipole that is
++2.15 dB on the capture path only. It is not fixed here: either direction moves every result. The owner's 2.1
+decision (keep the zeroing, 987f5e03b) was taken on the reading that the gain goes nowhere. TEST 22 now tests
+directivity on `AntennaSubmodule` and pins the telemetry zero.
+
+### S.3 Three NLOS parameters are read by no engine code — RECORDED
+`NLOSParams::buildingPenetrationDb`, `floorLossDbPerFloor` and `defaultNumberOfFloors` are set in
+`lora-physics-parameters.cc` and parsed from YAML (TEST 64 checks the parse). Nothing in `model/` reads them. The
+outdoor NLOS penalty is min(nlosAttenuation + diffraction, μ + 3σ) (`lora-nlos-submodule.cc`), and indoor entry
+losses are separate tier-2 state (`buildingEntryDb` and the rest). TEST 14 expected 12 + 8 dB from them and got 15,
+which is 10 + 5. A reader who sets these in a YAML profile changes nothing.
+

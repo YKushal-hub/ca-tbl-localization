@@ -296,6 +296,9 @@ Things that are true, non-obvious, and have already caused wrong conclusions.
   Reading the submodule that computes a term is **not** enough; the assignment that discards it
   is in the caller. In the `probe_v7` configuration 8 of 16 terms in the loss sum are
   structurally zero.
+  *Correction 2026-12-10 (TECH_DEBT S.2):* for the antenna gain only the telemetry field is zeroed. The gain is
+  added to `effectiveTxPower`, which feeds the capture and interference path, while `hwTxVariationDb` cancels it out
+  of `rxPowerDbm`. So it is half-applied on all three tiers, not discarded.
 - **Effective sensitivity is not a constant.** It is reduced by `linkHysteresisMarginDb`
   (1.5 dB, `lora-physics-parameters.cc:401`) whenever the link was previously receiving. It sits
   **outside the loss sum** and is invisible to anyone enumerating `additional_loss`. The reported
