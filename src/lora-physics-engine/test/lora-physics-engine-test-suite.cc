@@ -14,6 +14,7 @@
 #include "../model/submodules/lora-hardware-submodule.h"
 #include "../model/submodules/lora-mobility-submodule.h"
 #include "../model/submodules/lora-terrain-submodule.h"
+#include "../model/submodules/lora-antenna-submodule.h"
 #include "../helper/lora-calibration-loader.h"
 #include <cmath>
 #include <vector>
@@ -511,7 +512,19 @@ void LoRaPhysicsEngineTest::DoRun()
         Vector rx(0,0,25.0);
         PhysicsResult rMain = eng.ProcessTransmission(21, 1, txMain, rx, 14.0, 7, 125000.0, 0, Seconds(0));
         PhysicsResult rBack = eng.ProcessTransmission(22, 1, txBack, rx, 14.0, 7, 125000.0, 0, Seconds(0));
-        NS_TEST_ASSERT_MSG_GT(rMain.antennaGainDb, rBack.antennaGainDb + 15.0, "Directional antenna directivity attenuation failed");
+        // Stale since fdc0e7977 (it failed there too, got 0): the engine sets result.antennaGainDb = 0.0 on the
+        // line after computing the gain (lora-physics-engine.cc, step 1), one of the four zeroed loss terms
+        // (TECH_DEBT 2.1, RULES.md sect 5). Keeping that zeroing is the owner's decision of 2026-10-21 (T10,
+        // recorded in 987f5e03b). The directivity is now tested on the submodule that computes it, and the
+        // telemetry zero is pinned, so wiring the gain in turns this test red on purpose. The zeroed field is
+        // not the whole story: TECH_DEBT S.2 records where the computed gain still reaches.
+        NS_TEST_ASSERT_MSG_EQ(rMain.antennaGainDb, 0.0, "antennaGainDb is no longer zeroed (TECH_DEBT 2.1 decision changed?)");
+        NS_TEST_ASSERT_MSG_EQ(rBack.antennaGainDb, 0.0, "antennaGainDb is no longer zeroed (TECH_DEBT 2.1 decision changed?)");
+        AntennaSubmodule antenna;
+        Vector gwOrientation(1.0, 0.0, 0.0); // the engine's fixed gateway boresight
+        double gMain = antenna.ComputeAntennaGainDb(a, txMain, rx, gwOrientation);
+        double gBack = antenna.ComputeAntennaGainDb(a, txBack, rx, gwOrientation);
+        NS_TEST_ASSERT_MSG_GT(gMain, gBack + 15.0, "Directional antenna directivity attenuation failed");
     }
 
     // ----------------------------------------------------
