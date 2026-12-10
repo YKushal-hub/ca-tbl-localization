@@ -172,7 +172,9 @@ produces a wrong result that looks right.
 ```bash
 # --build-profile=optimized is REQUIRED, not a preference. Every published number was
 # produced under it, and the default profile enables logging: ~10x slower on 3600 s runs.
-./ns3 configure --enable-examples --build-profile=optimized && ./ns3 build
+# --enable-tests builds the ns-3 unit suites G193 runs; it leaves every non-test compile command unchanged
+# (TECH_DEBT S.5). Without it G193 reports ERROR.
+./ns3 configure --enable-examples --enable-tests --build-profile=optimized && ./ns3 build
 
 bash scripts/catbl_gates.sh          # every gate (count: grep -c '^finish ' scripts/catbl_gates.sh); ALL run, summary at the end (hours on a loaded machine)
 ./ns3 run "ca_tbl_causal_sim --seed=7 --duration=3600 --outdir=results/causal"
