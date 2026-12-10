@@ -217,19 +217,27 @@ void LoRaPhysicsEngineTest::DoRun()
         // independent shadowing to the same gateway is recorded as a model limit (TECH_DEBT S.1), not tested.
         LinkPhysicsState state;
         state.isNLOS = false;
-        double s1 = shadowing.GetShadowingDb(state, 1, 100, tx1, rx, Seconds(0));
-        double s2 = shadowing.GetShadowingDb(state, 1, 100, tx2, rx, Seconds(0)); // same link, tx moved 1 m
-        double s3 = shadowing.GetShadowingDb(state, 1, 100, tx3, rx, Seconds(0)); // same link, moved 399 m more
+        // One metre against a 110 m correlation distance: rho = exp(-1/110) = 0.991, so one step's SD is
+        // 6 dB * sqrt(2 (1 - rho)) = 0.81 dB; two independent links would differ by 6 sqrt(2) = 8.5 dB.
+        // A single step exceeded 2 dB on 2 of 50 RngRun values (1.4 % expected), so the test takes the RMS of
+        // 200 one-metre steps along the link, whose spread is ~5 %: 1.2 dB is ~10 standard errors above 0.81.
+        // Each move is > 10 cm, so it is a fresh correlated draw, not the cached value; an RMS of zero would
+        // mean the cache answered, which is vacuous.
+        double prev = shadowing.GetShadowingDb(state, 1, 100, tx1, rx, Seconds(0));
+        double sumSq = 0.0;
+        const int steps = 200;
+        for (int k = 1; k <= steps; ++k) {
+            Vector txk(tx1.x + k, 0, 1.5); // same link, tx moved 1 m per step
+            double cur = shadowing.GetShadowingDb(state, 1, 100, txk, rx, Seconds(0));
+            sumSq += (cur - prev) * (cur - prev);
+            prev = cur;
+        }
+        double rmsStep = std::sqrt(sumSq / steps);
+        (void)tx2;
+        (void)tx3;
 
-        // One metre against a 110 m correlation distance: rho = exp(-1/110) = 0.991, so the step's SD is
-        // 6 dB * sqrt((1-rho)^2 + 1-rho^2) = 0.81 dB. The move is > 10 cm, so it is a fresh, correlated draw
-        // and not the cached value: a zero difference would mean the cache answered, which is vacuous.
-        double diffNear = std::abs(s1 - s2);
-        double diffFar = std::abs(s2 - s3);
-
-        NS_TEST_ASSERT_MSG_LT(diffNear, 2.0, "Close points do not experience strongly correlated shadowing");
-        NS_TEST_ASSERT_MSG_GT(diffNear, 0.0, "A 1 m move returned the cached shadowing value (no correlated redraw)");
-        (void)diffFar;
+        NS_TEST_ASSERT_MSG_LT(rmsStep, 1.2, "Close points do not experience strongly correlated shadowing");
+        NS_TEST_ASSERT_MSG_GT(rmsStep, 0.0, "1 m moves returned the cached shadowing value (no correlated redraw)");
     }
 
     // ----------------------------------------------------
