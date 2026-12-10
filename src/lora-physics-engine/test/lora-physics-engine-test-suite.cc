@@ -373,8 +373,15 @@ void LoRaPhysicsEngineTest::DoRun()
             Vector tx(i * 0.2, 0, 1.5);
             Vector rx(300.0 + i * 0.2, 0, 25.0); // 300m - 500m suburban outdoor links
             PhysicsResult res = engine.ProcessTransmission(1000 + i, 1, tx, rx, 14.0, 7, 125000.0, 0, Seconds(i * 0.1));
-            NS_TEST_ASSERT_MSG_GT(res.finalSNRDb, -30.001, "Reported telemetry SNR violated hard physical lower bound of -30 dB");
-            NS_TEST_ASSERT_MSG_LT(res.finalSNRDb, 40.001, "Reported telemetry SNR violated hard physical upper bound of +40 dB");
+            // Stale since fdc0e7977 (127 of these 1000 failed there and on main): the engine reports SNR
+            // unclamped on purpose (lora-physics-engine.cc, step 18: "Telemetry reported SNR unclamped",
+            // "Removed artificial -30 dB bound"). The +40 dB ceiling asserted a clamp the engine does not
+            // have, and the -30 dB floor held only because these links are strong. What step 18 does promise
+            // is that the reported SNR is the received power over the noise floor; the received power is after
+            // the IQ "SNR degradation" (lora-physics-engine.cc, stage 3; RULES.md sect 5), so it is not
+            // tx power - totalLossDb - noise floor (that differs by the 0.4-0.8 dB IQ term here).
+            NS_TEST_ASSERT_MSG_EQ_TOL(res.finalSNRDb, res.rawSNRDb, 1e-9, "Reported SNR differs from the raw SNR (a clamp or bound was applied)");
+            NS_TEST_ASSERT_MSG_EQ_TOL(res.finalSNRDb, res.rxPowerDbm - res.noiseFloorDbm, 1e-9, "Reported SNR is not rx power - noise floor");
             snrSum += res.finalSNRDb;
         }
         double meanSnr = snrSum / count;
