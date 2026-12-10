@@ -118,6 +118,11 @@ status was checked against the code, or against the preset's setting list
 | N.59, N.60 | PRESET (2026-10-21, DD 20) | the realistic world is the preset |
 | N.61 magnetometer state | RECORDED | kept as a patch |
 | N.62 5 km tag 0: one precise anchor | PRESET (2026-10-21, DD 21; `--ekf5Window=60`, G152) | 5 km not supported; the endgame gain replicated (EKF5-WINDOW-END −0.8 [−1.4, −0.2]), its availability bound met only at the edge; the default is the owner's |
+| S.1 shadowing per link only | RECORDED (2026-12-10) | two nodes 1 m apart get independent shadowing to one gateway; a cross-link field is an engine change (CAMPAIGN) |
+| S.2 antenna gain half-applied | DECISION (2026-12-10) | the zeroed `antennaGainDb` still reaches capture/interference and the adaptive learner on all three tiers; wire it in or take it out of both (every result moves) |
+| S.3 dead NLOS parameters | RECORDED (2026-12-10) | `buildingPenetrationDb`, `floorLossDbPerFloor`, `defaultNumberOfFloors` parsed, read by no engine code |
+| S.4 `test-features-physical-validation.cc` | CLOSED (2026-12-10): retired | never compiled in recorded history; deleted, not ported |
+| S.5 nothing ran the suite | CLOSED (2026-12-10): gate G193 | needs `--enable-tests`; without it G193 is ERROR, not silent |
 
 **What "finished" means here.** Every row is CLOSED, PRESET, RECORDED, or a DECISION with its
 question stated. Open engineering is N.3. RESEARCH and CAMPAIGN rows
@@ -4960,3 +4965,75 @@ Verified:
 
 **G24's pre-emptions (option B).** Read from a registered contention population, not added seeds: PRESET-3's endgame
 cells, eight finders in pairs.
+
+## S. The `lora-physics-engine` unit suite (2026-12-10)
+
+The ns-3 TestSuite `lora-physics-engine` (`src/lora-physics-engine/test/lora-physics-engine-test-suite.cc`) failed 133
+assertions on main `63762e11a`: 127 at the per-transmission SNR ceiling of TEST 16, and one each for TEST 11, 11b, 14,
+16 (mean SNR), 22 and 65. No gate ran it and no document mentioned it. **It failed with the same 133 assertions and
+the same values at `fdc0e7977`**, the baseline that introduced both the test file and the engine lines involved
+(module-only optimized build of that commit in a throwaway worktree, 2026-12-10). So none of it is a regression. Each
+assertion was stale against an engine choice older than recorded history, and each is now rewritten to what the
+engine states, with the commit and the reason in a comment beside it. No engine code changed. Three things the
+rewrites exposed are engine findings, not test fixes: S.1 to S.3.
+
+### S.1 Shadowing is correlated along one link's track, never across links — RECORDED
+`ShadowingSubmodule` keys its Gudmundson state per (tx, rx) link and decorrelates it on that link's own max(tx, rx)
+displacement (`lora-shadowing-submodule.cc`, unchanged since `fdc0e7977`). TESTs 11, 11b and 65 gave every point its
+own tx node id and expected spatial correlation between them; per link those are independent draws (lag-one −0.014
+and 0.052 against e⁻¹ = 0.368). Moved along one link, the recursion gives 0.371 (submodule) and 0.331 (engine).
+**The limit:** a tag and a finder 1 m apart get independent shadowing to the same gateway, on every tier that uses
+this submodule. `Architecture.md` §4's "Gudmundson spatially-correlated shadowing" is true of one link's track only.
+Whether a result leans on co-located nodes sharing shadowing has not been checked. A cross-link field is an engine
+change and so a registered campaign.
+
+### S.2 The zeroed antenna gain is half-applied — DECISION
+2.1 and `RULES.md` §5 say `antennaGainDb` is computed and then discarded. In all three engines
+(`lora-physics-engine.cc`, `lora-2p4-physics-engine.cc`, `lora-uwb-physics-engine.cc`) the gain is added to
+`effectiveTxPower`. `hwTxVariationDb = (txPower + antGain) − effectiveTxPower` then cancels it out of `rxPowerDbm`, so
+**the link budget does not carry it**. But `preliminaryRxPowerDbm = effectiveTxPower − pathLossDb` does carry it, and
+that value is the desired-signal power handed to `RegisterActiveTransmission` and `ComputeInterferencePenaltyDb`
+(collision and capture), to the strongest-cluster power, and to `EvaluateAndAdapt`. With the default dipole that is
++2.15 dB on the capture path only. It is not fixed here: either direction moves every result. The owner's 2.1
+decision (keep the zeroing, 987f5e03b) stands on 2.1's and `RULES.md` §5's description of the gain as discarded,
+which this corrects, so the decision may need revisiting. TEST 22 now tests
+directivity on `AntennaSubmodule` and pins the telemetry zero.
+
+### S.3 Three NLOS parameters are read by no engine code — RECORDED
+`NLOSParams::buildingPenetrationDb`, `floorLossDbPerFloor` and `defaultNumberOfFloors` are set in
+`lora-physics-parameters.cc` and parsed from YAML (TEST 64 checks the parse). Nothing in `model/` reads them. The
+outdoor NLOS penalty is min(nlosAttenuation + diffraction, μ + 3σ) (`lora-nlos-submodule.cc`), and indoor entry
+losses are separate tier-2 state (`buildingEntryDb` and the rest). TEST 14 expected 12 + 8 dB from them and got 15,
+which is 10 + 5. A reader who sets these in a YAML profile changes nothing.
+
+### S.4 `test/test-features-physical-validation.cc` — retired, not built
+The file (suite `physics-features-validation`, six cases) was never in `CMakeLists.txt` `TEST_SOURCES`, so it was never
+compiled. Added to `TEST_SOURCES` in a scratch build of `63762e11a`, with its two pre-3.41 enum spellings ported
+(`UNIT`, `TestCase::QUICK`), it still fails with five errors. `AtmosphericParams::Defaults()` and
+`FoliageParams::Defaults()` do not exist (only `DefaultsFor(...)`). `DelaySpreadSubmodule::ComputeDelaySpreadDynamic`
+takes a `LinkPhysicsState&` first, and it already did at `fdc0e7977`. **It has not matched the engine's API at any
+recorded commit**, so none of its expectations were ever observed to hold. Building it would mean writing six new tests
+against today's API, with bounds nobody has checked. That is new work, not a rescue. It is deleted (recoverable from
+git history). Consequence: `HardwareSubmodule::ComputeTemperatureCFO`, already called by no engine path (the 2026-10-21
+note in the CFO entry above), now has no caller at all.
+
+### S.5 Nothing ran the suite — CLOSED by G193
+133 failing assertions stood from the baseline to `63762e11a` because no gate ran the suite. `./test.py` would have
+shown them, but nothing in the workflow called it. G193 (`scripts/physics_suite_gate.sh`, in `scripts/catbl_gates.sh`)
+builds the tree's optimized test-runner and runs `--suite=lora-physics-engine`. It does not trust the exit code: it
+needs one suite line, at least one case line, and zero `FAIL` and `test=` lines. Exit 2 is ERROR: tests not configured,
+runner missing, or the suite name matched nothing (test-runner then prints "no tests match" and exits 1, which would
+otherwise read as a FAIL). On the binary of `63762e11a` it reports FAIL with the 133 assertions by line. Its negative
+fixtures (`scripts/physics_suite_gate_selftest.sh`, ten cases) are canned runner outputs plus the real runner with a
+wrong suite name. It needs `--enable-tests`. The compile commands of all 1437 non-test sources are identical with and
+without it (`compile_commands.json`, this tree against `catbl-gatefix`; the one difference is a precompiled-header stub,
+`build-support/empty.cc`), so `RULES.md` §3's configure line now carries it.
+
+**Seeds.** `LoRaDistributionSampler` draws from the global stream (1.1), so this suite's statistics move with `RngRun`.
+G193 runs the default (`RngRun=1`), which is deterministic. Swept over `NS_GLOBAL_VALUE=RngRun=1..50` on 2026-12-10,
+every rewritten assertion passes 50/50, after TEST 11 was changed from one 1 m step to the RMS of 200 (the single step
+failed 2/50). One assertion that was already there fails 2/50: TEST 57's soft-threshold PDR window (0.45, 0.55) over
+1000 draws, at runs 3 and 39 (0.550 and 0.553). It is left as it is, because it is not stale. Binomial noise about a PDR of 0.5 would put that window 3.2 standard
+errors out on each side, about 0.2 % failures, not 4 %. So either the PDR at threshold is not centred on 0.5 or the
+draws are not independent. The cause is not established (RESEARCH). A run that is not the default can turn G193 red.
+

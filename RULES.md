@@ -172,7 +172,9 @@ produces a wrong result that looks right.
 ```bash
 # --build-profile=optimized is REQUIRED, not a preference. Every published number was
 # produced under it, and the default profile enables logging: ~10x slower on 3600 s runs.
-./ns3 configure --enable-examples --build-profile=optimized && ./ns3 build
+# --enable-tests builds the ns-3 unit suites G193 runs; it leaves every non-test compile command unchanged
+# (TECH_DEBT S.5). Without it G193 reports ERROR.
+./ns3 configure --enable-examples --enable-tests --build-profile=optimized && ./ns3 build
 
 bash scripts/catbl_gates.sh          # every gate (count: grep -c '^finish ' scripts/catbl_gates.sh); ALL run, summary at the end (hours on a loaded machine)
 ./ns3 run "ca_tbl_causal_sim --seed=7 --duration=3600 --outdir=results/causal"
@@ -296,6 +298,9 @@ Things that are true, non-obvious, and have already caused wrong conclusions.
   Reading the submodule that computes a term is **not** enough; the assignment that discards it
   is in the caller. In the `probe_v7` configuration 8 of 16 terms in the loss sum are
   structurally zero.
+  *Correction 2026-12-10 (TECH_DEBT S.2):* for the antenna gain only the telemetry field is zeroed. The gain is
+  added to `effectiveTxPower`, which feeds the capture and interference path, while `hwTxVariationDb` cancels it out
+  of `rxPowerDbm`. So it is half-applied on all three tiers, not discarded.
 - **Effective sensitivity is not a constant.** It is reduced by `linkHysteresisMarginDb`
   (1.5 dB, `lora-physics-parameters.cc:401`) whenever the link was previously receiving. It sits
   **outside the loss sum** and is invisible to anyone enumerating `additional_loss`. The reported
