@@ -2432,6 +2432,19 @@ bash scripts/two_tier_gate.sh "$WORK/g167b" || fail G167
 bash scripts/two_tier_gate_selftest.sh "$WORK/g167b" || fail G167
 finish G167
 
+# ---------------- G193: the ns-3 TestSuite lora-physics-engine (TECH_DEBT S). It failed 133 assertions from
+# fdc0e7977 until 2026-12-10 because nothing ran it. Exit 2 (tests not configured, runner missing, suite name
+# matched nothing) is ERROR, not FAIL. Negative fixtures in scripts/physics_suite_gate_selftest.sh (rule 6).
+printf '\n--- G193 lora-physics-engine unit suite ---\n'
+bash scripts/physics_suite_gate.sh
+case $? in
+    0) ;;
+    1) fail G193 "lora-physics-engine suite has failing assertions" ;;
+    *) gerror G193 "lora-physics-engine suite could not run (configure --enable-tests?)" ;;
+esac
+bash scripts/physics_suite_gate_selftest.sh || fail G193 "G193 negative fixtures"
+finish G193
+
 # ------------------------------------------------------------------ summary
 printf '\n\n================ GATE SUMMARY (seed=%s duration=%s) ================\n' "$SEED" "$DUR"
 SUITE_BAD=0

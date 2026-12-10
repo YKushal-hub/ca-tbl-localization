@@ -122,6 +122,7 @@ status was checked against the code, or against the preset's setting list
 | S.2 antenna gain half-applied | DECISION (2026-12-10) | the zeroed `antennaGainDb` still reaches capture/interference and the adaptive learner on all three tiers; wire it in or take it out of both (every result moves) |
 | S.3 dead NLOS parameters | RECORDED (2026-12-10) | `buildingPenetrationDb`, `floorLossDbPerFloor`, `defaultNumberOfFloors` parsed, read by no engine code |
 | S.4 `test-features-physical-validation.cc` | CLOSED (2026-12-10): retired | never compiled in recorded history; deleted, not ported |
+| S.5 nothing ran the suite | CLOSED (2026-12-10): gate G193 | needs `--enable-tests`; without it G193 is ERROR, not silent |
 
 **What "finished" means here.** Every row is CLOSED, PRESET, RECORDED, or a DECISION with its
 question stated. Open engineering is N.3. RESEARCH and CAMPAIGN rows
@@ -5014,4 +5015,16 @@ recorded commit**, so none of its expectations were ever observed to hold. Build
 against today's API, with bounds nobody has checked. That is new work, not a rescue. It is deleted (recoverable from
 git history). Consequence: `HardwareSubmodule::ComputeTemperatureCFO`, already called by no engine path (the 2026-10-21
 note in the CFO entry above), now has no caller at all.
+
+### S.5 Nothing ran the suite — CLOSED by G193
+133 failing assertions stood from the baseline to `63762e11a` because no gate ran the suite. `./test.py` would have
+shown them, but nothing in the workflow called it. G193 (`scripts/physics_suite_gate.sh`, in `scripts/catbl_gates.sh`)
+builds the tree's optimized test-runner and runs `--suite=lora-physics-engine`. It does not trust the exit code: it
+needs one suite line, at least one case line, and zero `FAIL` and `test=` lines. Exit 2 is ERROR: tests not configured,
+runner missing, or the suite name matched nothing (test-runner then prints "no tests match" and exits 1, which would
+otherwise read as a FAIL). On the binary of `63762e11a` it reports FAIL with the 133 assertions by line. Its negative
+fixtures (`scripts/physics_suite_gate_selftest.sh`, ten cases) are canned runner outputs plus the real runner with a
+wrong suite name. It needs `--enable-tests`. The compile commands of all 1437 non-test sources are identical with and
+without it (`compile_commands.json`, this tree against `catbl-gatefix`; the one difference is a precompiled-header stub,
+`build-support/empty.cc`), so `RULES.md` §3's configure line now carries it.
 
