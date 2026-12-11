@@ -1,4 +1,4 @@
-# BEN-CATBL — pre-registration (committed before the first cell)
+# BEN-CATBL — pre-registration (committed before the first cell; amended once, before any cell, see "Amendment 1")
 
 **Question.** Does CA-TBL with the covariance-based predicted-benefit rule (TII-1, `--benefitArm=ca_tbl`, DD 82) beat the flat variance threshold?
 
@@ -8,17 +8,21 @@ This campaign asks the question the DD left open ("any claim that the benefit ru
 
 ## Design
 
-One run per (configuration, seed). Every run is `--arms=ca_tbl_full,fixed_threshold,static_2p4` plus PARETO-3's common flags plus the benefit rule on the CA-TBL arm.
+One run per (configuration, seed). Every run is `--arms=ca_tbl_full,fixed_threshold,static_2p4` plus PARETO-3's common flags (with or without its deployment pin, below) plus the benefit rule on the CA-TBL arm.
+The verdict rests on the **current-preset** configurations A_cur and B_cur. The pinned configurations replicate PARETO-3's deployment, which the current preset no longer runs (DD 27 moved the deployment to three gateways on a line, a trailhead camp and searchers on lost contact); they are reported with the same statistics and are NOT part of the verdict.
 
 | item | value |
 |---|---|
-| common flags (PARETO-3, `scripts/pareto3_run.sh`, copied) | `--specProfile=true --nGateways=12 --gwLayout=legacy --gwRidge=false --baseCampFrac=0 --nFinders=12 --searchLaunchOnLoss=0` (`PIN_PRE_DD27`) `--sparseRangeGeometry=true --peerSplitCi=true --sharedDuty868=true --dutyReport868=true --duration=1800 --trace=true --reportAirtime=true` |
+| common flags (PARETO-3, `scripts/pareto3_run.sh`) KEPT on every cell | `--specProfile=true --sparseRangeGeometry=true --peerSplitCi=true --sharedDuty868=true --dutyReport868=true --duration=1800 --trace=true --reportAirtime=true` |
+| PARETO-3's deployment pin `PIN_PRE_DD27`, DROPPED from the primary configurations, kept on the secondary ones | `--nGateways=12 --gwLayout=legacy --gwRidge=false --baseCampFrac=0 --nFinders=12 --searchLaunchOnLoss=0` (all six flags of the group) |
 | treatment | `--arms=ca_tbl_full,fixed_threshold,static_2p4 --benefitArm=ca_tbl --benefitLambda=100 --benefitSkip868=true` |
-| configuration A | 5 km, full site: no further flag (PARETO-3's A) |
-| configuration B | endgame: `--boxHalf=750 --finderMode=1` (PARETO-3's B) |
+| **A_cur** (primary) | the kept common flags, current preset deployment, 5 km full site |
+| **B_cur** (primary) | A_cur + `--boxHalf=750 --finderMode=1` (endgame) |
+| A_pin (secondary) | the kept common flags + `PIN_PRE_DD27` (exactly PARETO-3's A) |
+| B_pin (secondary) | A_pin + `--boxHalf=750 --finderMode=1` (exactly PARETO-3's B) |
 | duration | 1800 s simulated per run |
 | seeds | **3201-3220** (20) |
-| cells | 2 configurations x 20 seeds = **40 invocations** (120 arm-runs) |
+| cells | 4 configurations x 20 seeds = **80 invocations** (240 arm-runs); directories `<A_cur|B_cur|A_pin|B_pin>/s<seed>` |
 | λ | 100 m²/J, one value, chosen now. No `--benefitSkip868Min3`, no TII-2/TII-3 option. |
 | runner / analysis | `scripts/ben_catbl_run.sh`, `scripts/ben_catbl_analyse.py`, committed with this file and not edited after the first cell |
 
@@ -42,7 +46,7 @@ hash, and verifies the manifest before every cell. Campaign outputs live there, 
 
 ## Registered primary comparison
 
-Paired by seed, `ca_tbl_full` minus `fixed_threshold`, **per configuration**, mean and 95 % bootstrap interval: **E** (J) and **A(25 m)** (five-worker). Bootstrap = `camp_spec_analyse.ci` as in
+Paired by seed, `ca_tbl_full` minus `fixed_threshold`, **per configuration** (all four), mean and 95 % bootstrap interval: **E** (J) and **A(25 m)** (five-worker). Bootstrap = `camp_spec_analyse.ci` as in
 PARETO-3's analysis: B = 10 000 resamples of the 20 paired differences, 2.5 % and 97.5 % quantiles of the resampled means, numpy `default_rng(20261004)`. One difference from PARETO-3: the generator is
 re-seeded to 20261004 before every interval (PARETO-3 let one stream run on, so its intervals depended on print order). n = 20 per configuration; a configuration with fewer usable seeds makes the campaign INVALID.
 
@@ -50,7 +54,7 @@ re-seeded to 20261004 before every interval (PARETO-3 let one stream run on, so 
 
 > CA-TBL BEATS the flat threshold iff, in EVERY registered configuration, the upper bound of the energy difference CI is below 0 AND the lower bound of the A(25 m) difference CI is above −0.010. If energy is lower everywhere but A(25 m) fails the margin anywhere: TRADES. Otherwise: DOES NOT BEAT.
 
-No other outcome label is used for the primary comparison. The registered configurations are **A and B only** (see "Sites" below). A single seed's difference is never a result; the unit is the 20-seed paired interval.
+No other outcome label is used for the primary comparison. "Every registered configuration" in the rule means **A_cur and B_cur** (see "Sites" below for why no site configuration is registered). The pinned configurations A_pin and B_pin are reported with the same statistics and do not affect the verdict. A single seed's difference is never a result; the unit is the 20-seed paired interval.
 
 ## Secondary (reported; not part of the rule)
 
@@ -59,13 +63,14 @@ No other outcome label is used for the primary comparison. The registered config
 - Time to the first 25 m fix (tag 0), and `tFirstFixS`.
 - 868 MHz slots skipped by `ca_tbl_full`: totals of "considered" and "skipped" from the TII-1 line (all five measured nodes, whole run), the share, and the smallest per-cell count.
 - Both rule arms against `static_2p4` (the E* that made every PARETO campaign NO-GO): paired E and A(25 m) differences with intervals, and a plain statement whether `ca_tbl_full` has an energy upper bound below 0 and an
-  A(25 m) lower bound above -0.010 against 2.4 GHz only in every configuration. **This is a disclosure; it does not affect the verdict.** Expectation on PARETO-3's evidence: it does not (2.4 GHz only, 0.984 at 7.53 J, was cheaper than every hybrid by 1.5x).
+  A(25 m) lower bound above -0.010 against 2.4 GHz only in every primary configuration. **This is a disclosure; it does not affect the verdict.** Expectation on PARETO-3's evidence: it does not (2.4 GHz only, 0.984 at 7.53 J, was cheaper than every hybrid by 1.5x).
 
 ## Abort / falsifier: the campaign is reported INVALID, not given a verdict
 
 `scripts/ben_catbl_analyse.py` prints INVALID if any of these holds (the primary table is then descriptive only):
-1. any cell's TII-1 log line reports **0 skipped 868 MHz slots for `ca_tbl_full`**, or the line is missing (the mechanism did not run);
-2. any cell exits non-zero or has no `rc` file; a missing cell or fewer than 20 seeds in a configuration;
+1. any cell's (all 80, pinned ones too)
+   TII-1 log line reports **0 skipped 868 MHz slots for `ca_tbl_full`**, or the line is missing (the mechanism did not run);
+2. any cell (all 80) exits non-zero or has no `rc` file; a missing cell or fewer than 20 seeds in a configuration;
 3. the SHA-256 manifest does not verify, the manifest's binary is not the registered hash, a cell's `run_id.txt` binary hash differs from the manifest's, or `RUN.md` records a manifest mismatch;
 4. (added checks, same spirit) a cell's recorded command line lacks a registered flag or its seed; `run_id.txt` not `dirty 0`; more than one source commit across cells; a TII-1 line for `fixed_threshold`
    (the flat arm then ran the benefit rule); a TII-1 lambda other than 100; an unreadable arm row or trace.
@@ -79,19 +84,25 @@ No cell is dropped or chosen. An interrupted run resumes the same frozen binary 
 - **Same decision code on both arms.** With `integrityCheck=false` in the preset, `ca_tbl_full` under `--benefitArm=ca_tbl` runs the same decision code as `fixed_threshold` under the benefit rule (DD 82: the rule
   is tested before the PCS branch, the integrity and suspect logic is untouched and idle). Against the flat threshold the contrast is therefore the benefit rule against T = 12 m², not CA-TBL's PCS machinery against
   anything.
-- **Seen before registering.** DD 82's G198 run (seed 7, 300 s, one run: `ca_tbl_full` 2.475 to 2.066 J, 115 of 327 slots skipped); one 60 s timing probe of this exact command line at seed 3199 (not a registered
-  seed; one run, 60 s, output discarded, looked at only to confirm the files and log lines the analysis reads; it showed the TII-1 line reporting 88 of 101 slots skipped for `ca_tbl_full`). PARETO-1/2/3 on the flat
+- **Seen before registering.** DD 82's G198 run (seed 7, 300 s, one run: `ca_tbl_full` 2.475 to 2.066 J, 115 of 327 slots skipped); two 60 s probes at seed 3199 (not a registered seed; output discarded, looked at only to confirm the files and log lines the analysis reads): the pinned command line (timing probe; TII-1 line: 88 of 101 slots skipped for `ca_tbl_full`) and, before this amendment, the A_cur command line (exit 0; `TII-1 benefitSkip868 (ca_tbl_full, lambda 100.000000 m^2/J): 868 MHz slots considered 55, skipped 18 (all measured nodes)`). PARETO-1/2/3 on the flat
   arm (the motivation). No cell of this campaign has run.
 - **Binary provenance.** The binary's `run_id.txt` build line reads `build source 017b2ca4e dirty 3`: it was compiled from commit 017b2ca4e plus three uncommitted files, which are the `--benefitArm` change committed
-  afterwards (`git diff --stat 017b2ca4e HEAD -- scratch src` shows exactly three files: `scratch/ca_tbl_causal_sim.cc`, `src/lora-physics-engine/model/ca-tbl-policy.{cc,h}`). That the committed source equals what was
-  compiled was not re-verified by a rebuild; the registered object is the hash.
-- **The preset has moved since PARETO-3** (source `7e63e296b`, 2026-11-25): DD 65, 67, 77 and 80 added DD 54/56/57/59/60/62/63/75/78 to the preset. PARETO-3's common flags are copied unchanged and the later
-  preset changes are NOT pinned off (`PIN_PRE_DD65` etc. are not used): the question is about the current system. The levels here are not comparable with PARETO-3's and no such comparison is claimed.
+  afterwards (`git diff --stat 017b2ca4e HEAD -- scratch src` shows exactly three files: `scratch/ca_tbl_causal_sim.cc`, `src/lora-physics-engine/model/ca-tbl-policy.{cc,h}`). The working tree compiled at 017b2ca4e dirty 3 is
+  stated to equal the code of commit 660a57d64 (the owner's statement; not re-verified here by a rebuild). The registered object is the hash.
+- **The preset has moved since PARETO-3** (source `7e63e296b`, 2026-11-25): DD 65, 67, 77 and 80 added DD 54/56/57/59/60/62/63/75/78 to the preset. PARETO-3's common flags are copied and the later
+  preset changes are NOT pinned off (`PIN_PRE_DD65` etc. are not used): the question is about the current system. Levels here are not claimed comparable with PARETO-3's, even on A_pin/B_pin.
 - **Sites (office / random gateways / road).** DD 55 (development seeds 711-716, not evidence) names the three sites but gives no flags, duration or script. The sites exist as flags only in the REALISTIC
   campaigns (`site()` in `scripts/realistic14_run.sh`: ROAD3, CLUS3 = the office, RAND3 = random gateways), built on a different base (7200 s emergency incident, the DD 27 deployment with searchers, REALISTIC-14's
-  device flags, crew-availability metrics), which is incompatible with PARETO-3's deployment pin (`--nGateways=12 --gwLayout=legacy`). Combining them would be an invention, so **they are not registered here.** A BEATS
-  or TRADES on A and B says nothing about the three sites where DD 55 saw the 868 MHz skip cost crew availability; a follow-up registration on the REALISTIC-14 base is needed for that.
-- **Other limits.** Single λ; two configurations; 1800 s runs (the 868 MHz duty budget binds less than in an hour); subject devices only; the lost worker's CEP95 rise under the rule is reported, not gated.
+  device flags, crew-availability metrics), which is not PARETO-3's pinned deployment (`--nGateways=12 --gwLayout=legacy`). Combining them would be an invention, so **they are not registered here.** A BEATS
+  or TRADES on A_cur and B_cur says nothing about the three sites where DD 55 saw the 868 MHz skip cost crew availability; a follow-up registration on the REALISTIC-14 base is needed for that.
+- **Other limits.** Single λ; two primary configurations; 1800 s runs (the 868 MHz duty budget binds less than in an hour); subject devices only; the lost worker's CEP95 rise under the rule is reported, not gated.
+
+## Amendment 1 (before any cell; no cell of this campaign had run)
+
+The first registration (commit 18a25b298) put PARETO-3's `PIN_PRE_DD27` group on every cell. That tests a deployment the current preset does not run, so it cannot answer whether CA-TBL+BEN beats the flat
+threshold in the current system. Amended: the verdict configurations are A_cur and B_cur (the pin group dropped; every other PARETO-3 common flag kept, listed in the design table); A_pin and B_pin are exactly the
+first registration's two configurations, now secondary; 80 invocations instead of 40; seeds 3201-3220, λ = 100, the margin -0.010, the bootstrap, the win rule text and the INVALID conditions unchanged. Runner and
+analysis updated in the same commit; binary and manifest unchanged.
 
 ## Result
 

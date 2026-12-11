@@ -2,6 +2,7 @@
 """BEN-CATBL analysis (report/PREREG_BEN_CATBL.md). Reads only the campaign directory <dir>/<cfg>/s<seed>/ and <dir>/bin, <dir>/build.sha256,
 <dir>/RUN.md; writes nothing. Prints every number and the verdict by the registered rule.
 
+Configurations: A_cur, B_cur (current preset; the verdict) and A_pin, B_pin (PIN_PRE_DD27, PARETO-3 replication; reported, not in the verdict).
 Primary (paired by seed, ca_tbl_full - fixed_threshold, per configuration, 95 % bootstrap CI): E = five-worker mean subject energy (J),
 A = five-worker A(25 m) (scripts/goal_report.py: tag 0 plus the four subjects, every cycle). Win rule (verbatim in the registration):
   CA-TBL BEATS the flat threshold iff, in EVERY registered configuration, the upper bound of the energy difference CI is below 0 AND the
@@ -32,8 +33,11 @@ from goal_report import cell as goal_cell  # noqa: E402
 REG_SHA = "aa4f5d2762ea9b03a7530f4c66ea1710460553fee2270607ccb83b17b4ab08c9"
 BINNAME = "ns3.47-ca_tbl_causal_sim-optimized"
 SEEDS = list(range(3201, 3221))
-CFGS = ["A", "B"]
-CFGNAME = {"A": "5 km, full site", "B": "endgame (--boxHalf=750 --finderMode=1)"}
+PRIM = ["A_cur", "B_cur"]   # the verdict reads these only
+SECO = ["A_pin", "B_pin"]   # PARETO-3 replication (PIN_PRE_DD27): same statistics, no part of the verdict
+CFGS = PRIM + SECO
+CFGNAME = {"A_cur": "5 km, current preset", "B_cur": "endgame, current preset (--boxHalf=750 --finderMode=1)",
+           "A_pin": "5 km, PIN_PRE_DD27 (secondary)", "B_pin": "endgame, PIN_PRE_DD27 (secondary)"}
 CB, FT, S24 = "ca_tbl_full", "fixed_threshold", "static_2p4"
 ARMS = [CB, FT, S24]
 MARGIN = -0.010
@@ -236,11 +240,15 @@ def main():
             md.append(f"| {g} | {arm} | {mean(g, arm, 'a5')[0]:.3f} | {mean(g, arm, 'a0')[0]:.3f} | {mean(g, arm, 'E')[0]:.2f} | "
                       f"{mean(g, arm, 'cep95')[0]:.1f} | {mean(g, arm, 'cep95s')[0]:.1f} | {t:.0f}, {tn}/{len(D[(g, arm)])} | {mean(g, arm, 'ttff')[0]:.0f} |")
     md.append("")
-    md += ["## PRIMARY: ca_tbl_full - fixed_threshold, paired by seed (the registered rule reads only this table)", "",
+    md += ["## PRIMARY: ca_tbl_full - fixed_threshold, paired by seed (the registered rule reads only the A_cur and B_cur rows; the pinned rows below it are secondary)", "",
            f"| cfg | n | dE (J) mean [95 % CI] | energy lower (upper bound < 0) | dA(25 m) five mean [95 % CI] | A margin met (lower bound > {MARGIN}) |",
            "|---|---|---|---|---|---|"]
     e_ok, a_ok = {}, {}
     for g in CFGS:
+        if g == SECO[0]:
+            md += ["", "### SECONDARY (PARETO-3 replication under PIN_PRE_DD27): same statistics, NOT part of the verdict", "",
+                   md[md.index(next(x for x in md if x.startswith("| cfg | n | dE")))],
+                   "|---|---|---|---|---|---|"]
         (dE, nE), (dA, nA) = pair(g, CB, FT, "E"), pair(g, CB, FT, "a5")
         e_ok[g] = (not math.isnan(dE[2])) and dE[2] < 0
         a_ok[g] = (not math.isnan(dA[1])) and dA[1] > MARGIN
@@ -249,15 +257,15 @@ def main():
     if problems:
         verdict = "INVALID"
         detail = "the campaign is reported INVALID, not a verdict; the primary table above is descriptive only"
-    elif all(e_ok[g] and a_ok[g] for g in CFGS):
+    elif all(e_ok[g] and a_ok[g] for g in PRIM):
         verdict = "CA-TBL BEATS the flat threshold"
-        detail = "energy upper bound below 0 and A(25 m) lower bound above -0.010 in every configuration"
-    elif all(e_ok[g] for g in CFGS):
+        detail = "energy upper bound below 0 and A(25 m) lower bound above -0.010 in every primary configuration"
+    elif all(e_ok[g] for g in PRIM):
         verdict = "TRADES"
-        detail = "energy is lower everywhere but A(25 m) fails the margin in: " + ", ".join(g for g in CFGS if not a_ok[g])
+        detail = "energy is lower everywhere but A(25 m) fails the margin in: " + ", ".join(g for g in PRIM if not a_ok[g])
     else:
         verdict = "DOES NOT BEAT"
-        detail = "energy is not lower with a CI upper bound below 0 in: " + ", ".join(g for g in CFGS if not e_ok[g])
+        detail = "energy is not lower with a CI upper bound below 0 in: " + ", ".join(g for g in PRIM if not e_ok[g])
     md += [f"**VERDICT: {verdict}** ({detail}).", ""]
     md += ["## Secondary (reported; not part of the rule)", "",
            "| cfg | d CEP95 tag 0 (m) | d CEP95 subjects 2-5 (m) | d time to first 25 m (s) [n paired] | d TTFF (s) |", "|---|---|---|---|---|"]
@@ -283,10 +291,10 @@ def main():
             eo, ao = (not math.isnan(dE[2])) and dE[2] < 0, (not math.isnan(dA[1])) and dA[1] > MARGIN
             beats24[(g, arm)] = eo and ao
             md.append(f"| {g} | {arm} | {fmt(dE, 2)} | {eo} | {fmt(dA)} | {ao} | {mean(g, arm, 'E')[0]:.2f} / {mean(g, arm, 'a5')[0]:.3f} |")
-    both = all(beats24[(g, CB)] for g in CFGS)
+    both = all(beats24[(g, CB)] for g in PRIM)
     md += ["", f"CA-TBL+BEN against 2.4 GHz only, the same two conditions applied (disclosure only): "
-           + ("lower energy AND within the margin in every configuration." if both else
-              "NOT lower energy with an upper bound below 0 and within the margin in every configuration (cells above)."), ""]
+           + ("lower energy AND within the margin in every primary configuration." if both else
+              "NOT lower energy with an upper bound below 0 and within the margin in every primary configuration (cells above; the pinned rows are reported, not counted)."), ""]
     print("\n".join(md))
     return 0
 

@@ -51,17 +51,21 @@ cell() {
     # shellcheck disable=SC2068
     ( "$BIN" $@ --outdir="$d" > "$d/run.log" 2>&1; echo $? > "$d/rc" ) &
 }
-# PARETO-3's common flags (scripts/pareto3_run.sh) and nothing else.
-C="--specProfile=true $PIN_PRE_DD27 --sparseRangeGeometry=true --peerSplitCi=true --sharedDuty868=true --dutyReport868=true --duration=1800 --trace=true --reportAirtime=true"
+# PARETO-3's common flags without its deployment pin (the CURRENT preset's deployment), and with it (the PARETO-3 replication).
+CC="--specProfile=true --sparseRangeGeometry=true --peerSplitCi=true --sharedDuty868=true --dutyReport868=true --duration=1800 --trace=true --reportAirtime=true"
 # The one registered treatment: three arms in one invocation; the benefit rule and the 868 MHz skip on the ca_tbl arm only (DD 82).
 V="--arms=ca_tbl_full,fixed_threshold,static_2p4 --benefitArm=ca_tbl --benefitLambda=100 --benefitSkip868=true"
 declare -A G
-G[A]=""                                  # 5 km, full site
-G[B]="--boxHalf=750 --finderMode=1"      # endgame
+# PRIMARY (the verdict): the current preset's deployment. SECONDARY: PIN_PRE_DD27 (--nGateways=12 --gwLayout=legacy --gwRidge=false
+# --baseCampFrac=0 --nFinders=12 --searchLaunchOnLoss=0), PARETO-3's deployment, reported, not in the verdict.
+G[A_cur]=""
+G[B_cur]="--boxHalf=750 --finderMode=1"
+G[A_pin]="$PIN_PRE_DD27"
+G[B_pin]="$PIN_PRE_DD27 --boxHalf=750 --finderMode=1"
 for s in $(seq 3201 3220); do
-    for cfg in A B; do
+    for cfg in A_cur B_cur A_pin B_pin; do
         # shellcheck disable=SC2086
-        cell "$OUT/$cfg/s$s" $C ${G[$cfg]} $V --seed=$s
+        cell "$OUT/$cfg/s$s" $CC ${G[$cfg]} $V --seed=$s
     done
 done
 wait
