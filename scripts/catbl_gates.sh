@@ -434,7 +434,9 @@ finish G12
 # ------------------------ G11: the propagation study, under the gates
 # Wired in 2026-09-02, after validate.py was rebuilt to COMPUTE the link budget rather
 # than read it from the probe. It is RED, for an accuracy reason and not a
-# construction one: the model omits foliage loss, which the engine applies. The
+# construction one: the model leaves out terms the engine applies (foliage density
+# x0.8, terrain, IQ degradation; TECH_DEBT J.1, R.7). It has carried foliage itself
+# since e984476a2, so "the model omits foliage" is no longer the reason. The
 # precedent is G6, which sat red by design with its remedy recorded beside it.
 # The propagation sweeps stay blocked while it is red -- that is the point.
 printf '\n--- G11 propagation study: corpus, reconciliation, tracking ---\n'
@@ -451,6 +453,7 @@ finish G11
 # This asserts there is no THIRD case -- a SHA that exists in neither place.
 printf '\n--- G13 sidecar source SHAs resolve ---\n'
 python3 scripts/sidecar_sha_audit.py || fail G13
+bash scripts/sidecar_sha_audit_selftest.sh "$WORK/g13" || fail G13   # negative fixtures (rule 6), added 2026-12-10
 finish G13
 
 # ---------------- G14: the sensitivity tables and their SF index agree
