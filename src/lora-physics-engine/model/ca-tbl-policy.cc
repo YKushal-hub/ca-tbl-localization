@@ -648,9 +648,21 @@ CaTblPolicy::AuxPassesGate(double rScale)
     return false;
 }
 
+namespace
+{
+//! --nisLog context label for the duration of one fusing call; back to 0 on every exit. No effect on the update.
+struct NisCtxScope
+{
+    CaTblPolicy& p;
+    NisCtxScope(CaTblPolicy& pol, int ctx) : p(pol) { p.SetNisCtx(ctx); }
+    ~NisCtxScope() { p.SetNisCtx(0); }
+};
+} // namespace
+
 __attribute__((noinline)) void
 CaTblPolicy::FuseAux()
 {
+    NisCtxScope nisCtx(*this, 2);
     if (!AuxPassesGate(1.0))
     {
         return;
@@ -672,6 +684,7 @@ void
 CaTblPolicy::FltFuseSparse(double x, double y, double v, const CaTblRangeMeasurement& a,
                            const CaTblRangeMeasurement& b)
 {
+    NisCtxScope nisCtx(*this, 1);
     if (m_config.sparseRangeGeometry)
     {
         FltFusePair(a, b);
@@ -683,6 +696,7 @@ CaTblPolicy::FltFuseSparse(double x, double y, double v, const CaTblRangeMeasure
 void
 CaTblPolicy::FuseAuxInflated(double rScale)
 {
+    NisCtxScope nisCtx(*this, 2);
     if (!AuxPassesGate(rScale))
     {
         return;

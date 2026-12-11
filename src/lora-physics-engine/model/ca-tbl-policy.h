@@ -1188,6 +1188,10 @@ class CaTblPolicy
     {
         FltFusePosition(zx, zy, varM2);
     }
+    /** --nisLog: tag-0's ekf5 appends one CaTblNisRec per update to *sink (nullptr: off, the default).
+     *  Observation only; the update's arithmetic never reads it. SetNisCtx labels who is fusing. */
+    void SetNisLog(std::vector<CaTblNisRec>* sink) { m_ekf5.SetNisLog(sink); }
+    void SetNisCtx(int ctx) { m_ekf5.SetNisCtx(ctx); }
 
     //! --imuFilter=ekf5: predictions from a moving IMU step / with no displacement, and the
     //! filter's current heading-offset, gyro-bias (rad/s) and stride-scale estimates.

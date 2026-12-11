@@ -16,6 +16,7 @@
 #include "ca-tbl-imu-sensor-model.h"
 
 #include <array>
+#include <cstdint>
 #include <cmath>
 #include <deque>
 #include <map>
@@ -27,6 +28,26 @@ namespace ns3
 // Forward-declared, not included: ca-tbl-policy.h includes this header (--imuFilter=ekf5).
 // Only references are taken here; ca-tbl-imu-ekf.cc includes the full definition.
 struct CaTblRangeMeasurement;
+
+/** --nisLog: one filter update as the filter saw it, against the state BEFORE that update.
+ *  path 0 = scalar range (dof 1; innov = measured - predicted range, S its innovation variance);
+ *  path 1 = position fix (dof 2; innov = the innovation's norm, S = trace of its covariance).
+ *  ctx: 0 the policy's cycle update, 1 a sparse pair (--sparseRangeGeometry), 2 the TDoA/aux position fix,
+ *  3 the driver's sparse Case A/B position fix, 4 the driver's IMU-anchor position fix. */
+struct CaTblNisRec
+{
+    uint8_t path = 0;
+    uint8_t ctx = 0;
+    uint8_t tier = 255;
+    uint8_t src = 0;
+    uint8_t gated = 0; //!< the update was skipped by a gate / not fused
+    uint16_t anchorId = 0;
+    double innov = 0.0;
+    double S = 0.0;
+    double nis = 0.0;
+    double winRms = 0.0; //!< the last window solve's rms residual, as of this record
+    double trP = 0.0;    //!< trace of the position covariance before the update
+};
 
 /**
  * \brief C3: range-only EKF whose predict step is IMU dead reckoning.
@@ -129,6 +150,10 @@ class CaTblImuEkf
     /** --relayNisInflate: running mean (EWMA, weight 0.02) of the range updates' NIS, nu^2 / S,
      *  exactly as CaTblEkf's. Observation only: the update's arithmetic is unchanged. */
     void EnableNisTracking() { m_trackNis = true; }
+    /** --nisLog: append one record per filter update (range, or position fix) to *sink; nullptr (default) logs nothing.
+     *  Observation only: nothing the update computes reads these. ctx labels who is fusing (set by the policy). */
+    void SetNisLog(std::vector<CaTblNisRec>* sink) { m_nisLog = sink; }
+    void SetNisCtx(int ctx) { m_nisCtx = ctx; }
     double NisMean() const { return m_nisN > 0 ? m_nisMean : 1.0; }
 
     /**
@@ -470,6 +495,10 @@ class CaTblImuEkf
     void ConsAfterGain(const double* K, int nK, const double* HP); //!< X_b -= K (H X_b), every anchor
     void ConsAfterTransition(const double F[N][N]);
     void UpdateConsider(const std::vector<CaTblRangeMeasurement>& meas, const std::vector<double>& varM2);
+    std::vector<CaTblNisRec>* m_nisLog = nullptr;
+    int m_nisCtx = 0;
+    void LogRange(const CaTblRangeMeasurement& m, double innov, double S, bool gated);
+    void LogPosition(double nis, double dxm, double dym, double trR, bool fused);
     bool m_trackNis = false;
     double m_nisMean = 1.0;
     uint64_t m_nisN = 0;

@@ -7651,6 +7651,7 @@ struct SpecOptions
     bool benefitSkip868 = false;    //!< TII-1: also skip the 868 MHz slot when it is not worth lambda per joule
     bool benefitSkip868Min3 = false; //!< TII-2: ...but only on a cycle whose active tier delivered >= 3 ranges
     bool benefitNisInflate = false;  //!< TII-3 F1: benefits computed on P x max(1, mean NIS)
+    bool nisLog = false;             //!< --nisLog: write nis_<arm>_seed<N>.csv, one row per tag-0 filter update (ekf5 only)
     uint32_t benefitHeartbeat868N = 0; //!< TII-3 F2: 0 off; N: never more than N-1 consecutive 868 MHz skips per node
     double benefitSkipNisMax = 0.0;  //!< TII-3 F4: 0 off; > 0: no skip on a cycle whose active ranges' max NIS exceeds it
     //! --nlosRSource: which NLOS tag keys R and the LOS count in Step(): operative (default),
@@ -8386,6 +8387,21 @@ RunArm(CaTblPolicyMode armMode,
     }
     policy.Configure(pcfg);
     policy.SetAcquireSalt(nodeId); // V4: inert unless --acquireParticles
+    std::vector<CaTblNisRec> nisBuf;   // --nisLog
+    std::ofstream nisOut;
+    if (spec.nisLog)
+    {
+        std::ostringstream nfn;
+        nfn << traceDir << "/nis_" << CaTblPolicyModeName(armMode) << "_seed" << seed << ".csv";
+        nisOut.open(nfn.str().c_str());
+        if (!nisOut.is_open())
+        {
+            std::cerr << "FATAL: cannot open " << nfn.str() << " for writing\n";
+            std::exit(1);
+        }
+        nisOut << "t,path,ctx,tier,src,anchorId,gated,innov,S,nis,dof,winRms,trP,errM\n";
+        policy.SetNisLog(&nisBuf);
+    }
     // Seeded at the true start position with a deliberately loose covariance:
     // the tag knows roughly where it deployed, not exactly.
     // THE FILTER STARTS WHERE THE SUBJECT WAS LAST SEEN, NOT AT THE TRUTH.
@@ -14908,7 +14924,9 @@ RunArm(CaTblPolicyMode armMode,
                 // is wide.
                 const double s0 = activeMeas[0].sigmaM;
                 const double s1 = activeMeas[1].sigmaM;
+                policy.SetNisCtx(3); // --nisLog label
                 policy.FusePosition(sr.x, sr.y, 2.0 * (s0 * s0 + s1 * s1));
+                policy.SetNisCtx(0);
                 caseAUsed = true;
                 ++caseAAdmitted;
                 ++caseSolved[(sr.solvedBy == CA_TBL_CASE_B) ? 2 : 1];
@@ -15777,7 +15795,9 @@ RunArm(CaTblPolicyMode armMode,
             {
                 const double fx = imuIdeal ? idealX : shsEngine.GetX();
                 const double fy = imuIdeal ? idealY : shsEngine.GetY();
+                policy.SetNisCtx(4); // --nisLog label
                 policy.FusePosition(fx, fy, fuseVarM2);
+                policy.SetNisCtx(0);
                 ++imuFusedCycles;
             }
         }
@@ -16613,6 +16633,18 @@ RunArm(CaTblPolicyMode armMode,
             }
         }
 
+        if (nisOut.is_open())
+        {
+            for (const CaTblNisRec& r : nisBuf)
+            {
+                nisOut << std::fixed << std::setprecision(4) << t << ',' << int(r.path) << ',' << int(r.ctx) << ','
+                       << int(r.tier) << ',' << int(r.src) << ',' << r.anchorId << ',' << int(r.gated) << ','
+                       << std::setprecision(6) << r.innov << ',' << r.S << ',' << r.nis << ','
+                       << (r.path == 0 ? 1 : 2) << ',' << r.winRms << ',' << r.trP << ',' << std::setprecision(4)
+                       << err << '\n';
+            }
+            nisBuf.clear();
+        }
         if (writeTrace)
         {
             trace << std::fixed << std::setprecision(4) << t << "," << CaTblPolicyModeName(armMode)
@@ -20031,6 +20063,14 @@ main(int argc, char* argv[])
                  "alone was too sparse to fix, and five-worker A(25 m) fell below 0.95 there. Inert without "
                  "--benefitSkip868.",
                  spec.benefitSkip868Min3);
+    cmd.AddValue("nisLog",
+                 "False (default): nothing. True: write nis_<arm>_seed<N>.csv beside the trace -- one row per tag-0 "
+                 "filter update (every range, and every position fix) with the innovation, its variance S and the NIS "
+                 "against the state before the update (--imuFilter=ekf5 only). Observation only: the update's "
+                 "arithmetic never reads it, so every other output is byte-identical to the same run without it. "
+                 "Why: the trace has no NIS (its mahalanobis column is 0 under --integrityCheck=false), so whether "
+                 "the innovation statistic sees a lost filter could not be asked.",
+                 spec.nisLog);
     cmd.AddValue("benefitNisInflate",
                  "TII-3 F1. False (default). True (with --benefitLambda > 0): every predicted benefit -- the UWB "
                  "escalation and the 868 MHz skip -- is computed on P scaled by max(1, the filter's running mean NIS), so "
