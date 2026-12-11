@@ -481,6 +481,7 @@ prints it.
 | 128 | `--benefitNisInflate` | `false` |
 | 129 | `--benefitHeartbeat868N` | `0` |
 | 130 | `--benefitSkipNisMax` | `0` |
+| 130a | `--benefitArm` | `fixed_threshold` |
 | 131 | `--nlosRSource` | `operative` |
 | 132 | `--acquireReinit` | `false` |
 | 133 | `--c2bEscalation` | `false` |

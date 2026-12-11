@@ -1590,3 +1590,20 @@ only x and y, and nothing written to the run directory said where the pile was.
 - **What it is not.** Ground truth (solid markers, layer colours) and belief (rings) are drawn apart on purpose. The pile's footprint, height and depth range are
   DD 39's placeholders, not sourced scenario choices, and the console says so in the button's tooltip. Heights are drawn x3 by default (x1 is true scale; the pile then looks flat),
   and the page says which. No result changes, and no preset.
+
+## 82. `--benefitArm` (default `fixed_threshold`; 2026-12-11)
+
+TII-1's predicted-benefit rule (`--benefitLambda`, with `--benefitSkip868` for the 868 MHz slot) could only drive the `fixed_threshold` arm. The question it was built to answer, whether CA-TBL's own arm
+profits from the same sensor-selection criterion, could not be asked. `--benefitArm` picks the arm(s): `fixed_threshold` (the default), `ca_tbl` (`ca_tbl_full` and `ca_tbl_no_integrity`) or `both`. Any other value
+exits 1 with `FATAL: --benefitArm=... must be one of: fixed_threshold, ca_tbl, both`.
+- **What it does.** The simulator hands `--benefitLambda` to the policy only for the selected arm(s), and `--benefitSkip868` acts only on them (`BenefitArmSelects`, `scratch/ca_tbl_causal_sim.cc`). The policy's
+  `benefitRule` now holds for `FIXED_THRESHOLD`, `FULL` and `NO_INTEGRITY` whenever lambda is non-zero (`ca-tbl-policy.cc`). It is tested before the PCS branch, so on a `ca_tbl` arm the rule replaces the PCS
+  escalation trigger and, through the same bool, the PCS de-escalation test. The integrity and suspect logic is untouched. With `ca_tbl`, `fixed_threshold` goes back to the plain flat variance threshold.
+- **Default off, byte-identical.** Nothing else in the policy reads `benefitLambda`, and under the default `--benefitArm` every arm gets the lambda it got before (`fixed_threshold` the flag's value, the others 0).
+  Checked (`scripts/benefit_arm_gate.sh`, G198; seed 7, `--specProfile`, 300 s, `--trace=false`, `ca_tbl_full` + `fixed_threshold`; the binary built at `fc851a0b3`'s simulator sources against this one):
+  110 files byte-identical with no benefit flag (V0), and 110 with `--benefitLambda=1000 --benefitSkip868=true` (V1); `run_id.txt` is excluded (it carries the binary hash and the command line).
+- **The switch moves only the arm it names.** With `--benefitArm=ca_tbl` (same flags as V1) the `fixed_threshold` row of `arm_summary.csv` equals V0's, and the `ca_tbl_full` row differs (totalJ 2.475 -> 2.066, escalations 7 -> 2,
+  rmseM 36.99 -> 35.62, fixCycles 104 -> 89); 868 MHz slots skipped on the `ca_tbl_full` arm: 115 of 327. One run, one seed, 300 s: this shows the switch works, not that the rule helps CA-TBL.
+- **Not in the preset.** No row in `kSpecProfile`, so no preset run changes. Any claim that the benefit rule helps or hurts `ca_tbl_full` needs a registered campaign (pre-registration, several seeds, the Pareto
+  arms), as TII-1 itself had (PARETO-1/2).
+- **Gate.** G198 runs V0-V3 and negative fixtures (`scripts/benefit_arm_gate_selftest.sh`). The byte-identity checks need a reference binary (`BENEFIT_ARM_REF`); without one the gate says NOT RUN for them.
