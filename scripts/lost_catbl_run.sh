@@ -11,7 +11,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 2
 . scripts/preset_pins.sh
 OUT=${1:-/home/kushal/catbl_work/campaigns/lost_catbl_2026-12-11}
-REG_SHA=__REGSHA__   # the frozen binary registered in PREREG_LOST_CATBL.md
+REG_SHA=5f4fec75d1d27f9ecf914f1afe82232c68c602dca893959cecc9db20fdc85ddf   # the frozen binary registered in PREREG_LOST_CATBL.md
 SRC_BIN=build/scratch/ns3.47-ca_tbl_causal_sim-optimized
 case "$(cd "$(dirname "$OUT")" 2>/dev/null && pwd)/" in "$(pwd)"/*) echo "refusing: inside the repository"; exit 2;; esac
 BIN="$OUT/bin/ns3.47-ca_tbl_causal_sim-optimized"

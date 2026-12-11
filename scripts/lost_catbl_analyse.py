@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import camp_spec_analyse as cs  # noqa: E402
 from goal_report import cell as goal_cell  # noqa: E402
 
-REG_SHA = "__REGSHA__"
+REG_SHA = "5f4fec75d1d27f9ecf914f1afe82232c68c602dca893959cecc9db20fdc85ddf"
 BINNAME = "ns3.47-ca_tbl_causal_sim-optimized"
 SEEDS = list(range(3221, 3241))
 PRIM = ["A_cur", "B_cur"]
