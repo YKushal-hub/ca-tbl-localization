@@ -7434,6 +7434,23 @@ UnknownStartSigmaM(double boxHalfM)
     return boxHalfM / std::sqrt(3.0);
 }
 
+//! --benefitArm: does the TII-1 predicted-benefit rule (and --benefitSkip868) apply to the arm running in `mode`?
+static bool
+BenefitArmSelects(const std::string& benefitArm, CaTblPolicyMode mode)
+{
+    const bool fixedArm = (mode == CA_TBL_MODE_FIXED_THRESHOLD);
+    const bool catblArm = (mode == CA_TBL_MODE_FULL || mode == CA_TBL_MODE_NO_INTEGRITY);
+    if (benefitArm == "ca_tbl")
+    {
+        return catblArm;
+    }
+    if (benefitArm == "both")
+    {
+        return fixedArm || catblArm;
+    }
+    return fixedArm; // "fixed_threshold" (default)
+}
+
 struct SpecOptions
 {
     //! DC-6. Explicit per-tier PCS thresholds; NaN = keep whatever the form set.
@@ -7624,8 +7641,10 @@ struct SpecOptions
     double measVarScale = 1.0;
     //! --oracleTrigger: fixed_threshold triggers on the true squared error. Off: on trace(P).
     bool oracleTrigger = false;
-    //! TII-1 --benefitLambda (m^2 per J): 0 off. > 0: fixed_threshold uses the predicted-benefit rule.
+    //! TII-1 --benefitLambda (m^2 per J): 0 off. > 0: the --benefitArm arm(s) use the predicted-benefit rule.
     double benefitLambda = 0.0;
+    //! --benefitArm: which arm(s) the TII-1 rule and --benefitSkip868 apply to: fixed_threshold (default) | ca_tbl | both.
+    std::string benefitArm = "fixed_threshold";
     double benefitCost868J = 0.015; //!< TII-1: joules per 868 MHz slot (OURS: ~ tag-0 j_868 / cycles, PRESET-5)
     double benefitCost2p4J = 0.03;  //!< TII-1: joules per 2.4 GHz cycle (OURS, as above)
     double benefitCostUwbJ = 0.5;   //!< TII-1: joules per UWB cycle (OURS, as above)
@@ -8305,7 +8324,7 @@ RunArm(CaTblPolicyMode armMode,
     ResolvePcsThresholds(pcfg, pcsHysteresisBand, spec);
     pcfg.measVarScale = spec.measVarScale; // --- S2-C --- (1 by default)
     pcfg.oracleTrigger = spec.oracleTrigger; // ORACLE-ESC (false by default)
-    pcfg.benefitLambda = spec.benefitLambda;     // TII-1 (0 by default: off)
+    pcfg.benefitLambda = BenefitArmSelects(spec.benefitArm, mode) ? spec.benefitLambda : 0.0; // TII-1 (0 by default: off)
     pcfg.benefitCost2p4J = spec.benefitCost2p4J; // TII-1
     pcfg.benefitCostUwbJ = spec.benefitCostUwbJ; // TII-1
     pcfg.benefitNisInflate = spec.benefitNisInflate; // TII-3 F1 (false by default)
@@ -9530,7 +9549,7 @@ RunArm(CaTblPolicyMode armMode,
     uint64_t benefit868Considered = 0;
     uint64_t benefit868Skipped = 0;
     const bool benefit868On =
-        spec.benefitLambda > 0.0 && spec.benefitSkip868 && mode == CA_TBL_MODE_FIXED_THRESHOLD;
+        spec.benefitLambda > 0.0 && spec.benefitSkip868 && BenefitArmSelects(spec.benefitArm, mode);
     auto benefitSkip868 = [&](uint32_t key,
                               const CaTblPolicy& pol,
                               const std::vector<CaTblRangeMeasurement>& act) -> bool {
@@ -19984,8 +20003,15 @@ main(int argc, char* argv[])
                  "tier would shrink tr(P), divides by the tier's per-cycle cost, and escalates when the ratio exceeds "
                  "lambda; it demotes after --nDeescalate cycles on which staying is worth less than lambda/2. "
                  "--fixedVarThreshold is then unused. The suppress-only checks (evidence gate, witnesses) still apply. "
-                 "Other arms are unaffected.",
+                 "Other arms are unaffected. --benefitArm picks the arm(s) (default fixed_threshold).",
                  spec.benefitLambda);
+    cmd.AddValue("benefitArm",
+                 "Which arm(s) the TII-1 predicted-benefit rule (--benefitLambda) and --benefitSkip868 apply to: "
+                 "fixed_threshold (default) | ca_tbl | both. ca_tbl = ca_tbl_full and ca_tbl_no_integrity: the rule "
+                 "replaces their PCS escalation and PCS de-escalation, the integrity/suspect logic is untouched, and "
+                 "fixed_threshold stays a plain flat variance threshold. both = all three. The default reproduces "
+                 "every earlier result byte for byte. Not part of the preset.",
+                 spec.benefitArm);
     cmd.AddValue("benefitCost868J", "TII-1: joules per 868 MHz ranging slot, the cost --benefitSkip868 weighs (OURS, "
                  "~ tag-0 j_868 per cycle in PRESET-5)", spec.benefitCost868J);
     cmd.AddValue("benefitCost2p4J", "TII-1: joules per cycle on 2.4 GHz (OURS, ~ tag-0 j_2p4 / cycles_2p4, PRESET-5)",
@@ -19993,7 +20019,7 @@ main(int argc, char* argv[])
     cmd.AddValue("benefitCostUwbJ", "TII-1: joules per cycle on UWB (OURS, ~ tag-0 j_uwb / cycles_uwb, PRESET-5)",
                  spec.benefitCostUwbJ);
     cmd.AddValue("benefitSkip868",
-                 "TII-1. False (default). True (needs --benefitLambda > 0; fixed_threshold arm only): a node off "
+                 "TII-1. False (default). True (needs --benefitLambda > 0; arm(s) chosen by --benefitArm, fixed_threshold by default): a node off "
                  "868 MHz skips its 868 MHz ranging slot on a cycle where the 868 MHz anchors it last heard are "
                  "predicted to shrink tr(P), on top of this cycle's ranges, by less than lambda per joule of the slot. "
                  "The radio stays awake and listening; only the exchange is skipped and not billed.",
@@ -22612,6 +22638,11 @@ main(int argc, char* argv[])
         argv2.push_back(argv[i]);
     }
     cmd.Parse(static_cast<int>(argv2.size()), argv2.data());
+    if (spec.benefitArm != "fixed_threshold" && spec.benefitArm != "ca_tbl" && spec.benefitArm != "both")
+    {
+        std::cerr << "FATAL: --benefitArm=" << spec.benefitArm << " must be one of: fixed_threshold, ca_tbl, both\n";
+        return 1;
+    }
     if (g_collapse.on) // DD 39: refuse an incomplete collapse World
     {
         CaTblRubbleBracket brChk;

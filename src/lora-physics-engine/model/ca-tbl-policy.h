@@ -593,7 +593,8 @@ struct CaTblPolicyConfig
     int nlosRSource;     //!< S2-C --nlosRSource: 0 operative tag (default), 1 detector verdict, 2 none
     uint32_t acquireMinAnchors; //!< S2-C --acquireMinAnchors: 0 off; else no sparse/Case D before a fix of this many ranges
     bool oracleTrigger; //!< ORACLE-ESC --oracleTrigger: fixed_threshold triggers on the true squared error (SetOracleTruth)
-    //! TII-1 --benefitLambda: 0 (default) off. > 0: fixed_threshold's trigger becomes the predicted-benefit rule --
+    //! TII-1 --benefitLambda: 0 (default) off. > 0: the trigger of the arm(s) --benefitArm selects (fixed_threshold by
+    //! default; ca_tbl_full / ca_tbl_no_integrity replace their PCS trigger) becomes the predicted-benefit rule --
     //! escalate when the next tier's expected tr(P) reduction per joule exceeds lambda (m^2/J), demote after
     //! nDeescalate cycles on which the current tier's falls below lambda/2. Sensor selection (Joshi & Boyd) on tiers.
     double benefitLambda;

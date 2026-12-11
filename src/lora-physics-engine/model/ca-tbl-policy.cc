@@ -2910,9 +2910,13 @@ CaTblPolicy::StepImpl(double dt,
     {
         ++m_oracleDecisions;
     }
-    // TII-1 --benefitLambda: fixed_threshold's trigger becomes the predicted-benefit rule. Off (0) by default.
-    const bool benefitRule =
-        m_config.benefitLambda > 0.0 && m_config.mode == CA_TBL_MODE_FIXED_THRESHOLD && !oracle;
+    // TII-1 --benefitLambda: the trigger becomes the predicted-benefit rule. Off (0) by default. The simulator
+    // (--benefitArm) hands a non-zero lambda only to the arm(s) it selects: fixed_threshold by default, or
+    // ca_tbl_full / ca_tbl_no_integrity, whose PCS trigger and PCS de-escalation the rule then replaces.
+    const bool benefitRule = m_config.benefitLambda > 0.0 &&
+                             (m_config.mode == CA_TBL_MODE_FIXED_THRESHOLD || m_config.mode == CA_TBL_MODE_FULL ||
+                              m_config.mode == CA_TBL_MODE_NO_INTEGRITY) &&
+                             !oracle;
     auto benefitPerJ = [&](CaTblTier tier) -> double {
         const double cost = (tier == CA_TBL_TIER_UWB) ? m_config.benefitCostUwbJ : m_config.benefitCost2p4J;
         return cost > 0.0 ? BenefitTierGain(tier, meas) / cost : 0.0;
