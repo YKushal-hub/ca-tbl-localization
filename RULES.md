@@ -181,21 +181,30 @@ bash scripts/catbl_gates.sh          # every gate (count: grep -c '^finish ' scr
 python3 scratch/python_handoff/verify_causal_sim.py results/causal   # on G3's fresh run: 134 checks / 153 gates
 ```
 
-**The suite's expected reds** (2026-10-21, after the owner's decisions DD 19–22 and DD 23–24: reds G11 and G93 only.
-`docs/TECH_DEBT.md` R.1 and N.27 explain each, and docs/TECH_DEBT_STATUS.md records the decisions. G24 is green: its
+**The suite's expected reds** (updated 2026-12-11: **G11, G24 and G93**. The 2026-12-10 full suite also had G13 red; that
+was a checker defect, fixed by `b3087f17a` (G13 reads every SHA map). G24 has been red since DD 27 (2026-11-20, see below).
+Written 2026-10-21, after the owner's decisions DD 19–22 and DD 23–24: reds G11 and G93 only.
+`docs/TECH_DEBT.md` R.1 and N.27 explain each, and docs/TECH_DEBT_STATUS.md records the decisions. G24 was then green: its
 integrity populations are STRUCT under `--integrityCheck=false`, and five rare mechanisms are read from the registered
 PRESET-3 cells. Twenty-one gates written against the earlier preset pin it back through `scripts/preset_pins.sh`.)
 G6 and G92 are green since 2026-10-18 (T16, T15).
 - **G4, G5:** green since DD 16. The code-default deployment shrank to `--boxHalf=340`, so tier 2 covers it.
 - **G6:** FAIL BY DESIGN while pre-D1 evidence is cited. Making it green by overwriting
   `results/{causal,det_a,det_b}` reintroduces the defect `e21666d` removed.
-- **G11:** red by design (TECH_DEBT J.1). Terrain is transcription-only and was not rescoped. Since 2026-10-20 it
+- **G11:** red by design (TECH_DEBT J.1). The model leaves out three engine terms on purpose: the foliage density
+  factor (x0.8), terrain (transcription-only, not rescoped) and the IQ degradation; the 868 MHz r80 miss is unattributed.
+  Its per-tier lines were hidden by the gate's log filter until `65660298b`. Since 2026-10-20 it
   reconciles against `probe_v8`, the engine as it is (R.1): 2.4 GHz r80 and UWB margin pass; 868 MHz margin and r80,
   2.4 GHz margin and UWB r80 (degenerate) fail.
 - **G24:** FAIL BY FINDING. Mechanisms with no population under `--specProfile` (TECH_DEBT N.15). It passes when they
   are exercised or the owner accepts them.
-  **GREEN since 2026-10-21** (R.15): the integrity zeros are STRUCT under DD 19; Case A, pre-emptions, tie-breaks,
+  Green from 2026-10-21 (R.15) to 2026-11-20: the integrity zeros are STRUCT under DD 19; Case A, pre-emptions, tie-breaks,
   queue gossip and finder grants come from the registered PRESET-3 cells (tie-breaks are reachable: 2).
+  **RED again since DD 27** (`279fa49c8`, 2026-11-20; first recorded in `b7da4e919`). Three populations are zero over seeds
+  7-9: tier-1 TDoA for tag 0 and for subjects, by construction (the ridge puts every surveyed gateway, the only TDoA
+  anchors, on one line, so every set is refused COLLINEAR or TOO_FEW); and relayed ranges admitted, which is rare, not
+  structural (relays carry 2e6-1.6e7 m² of variance against a 24 336 m² budget; DD 65 recorded 0+0+1). Owner decision
+  pending: STRUCT keyed on `gwRidge=true` for the two TDoA lines, and accept-as-rare or a registered campaign for relays.
 - **G93:** FAIL BY FINDING on the code default (D-8). The preset question was PRESET-2's; the code default is O12.
 
 G63, G87 and G89 were red from 2026-10-08 until 2026-10-17. Their runners now pin the pre-adoption preset (the PIN
