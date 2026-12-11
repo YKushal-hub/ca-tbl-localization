@@ -30,6 +30,19 @@ Check(bool ok, const char* what)
 }
 
 static CaTblPolicy
+MakeRs(bool flag, double sigma)
+{
+    CaTblPolicyConfig cfg;
+    cfg.mode = CA_TBL_MODE_FULL;
+    cfg.benefitLambda = 100.0;
+    cfg.benefitReachSigma = flag;
+    CaTblPolicy p;
+    p.Configure(cfg);
+    p.Initialize(0.0, 0.0, sigma, 5.0);
+    return p;
+}
+
+static CaTblPolicy
 Make(bool flag)
 {
     CaTblPolicyConfig cfg;
@@ -136,6 +149,25 @@ main(int argc, char* argv[])
         CaTblDecision d = p.Step(2.5, Far(), 0, 3, 3, 7u);
         Check(!d.escalated && p.GetActiveTier() == CA_TBL_TIER_868 && p.ZeroGainEscalations() == 0,
               "flag off, otherwise the escalating case: stays (existing behaviour)");
+    }
+    // RS-1 --benefitReachSigma: three anchors measured at 400-500 m (outside the 156 m radius). The large-sigma cases use
+    // ranges of sigma 1e5 m, so that the update leaves the position covariance large (as in an acquisition with no usable
+    // geometry); with sigma-8 m ranges three anchors would collapse it before the predicate reads it.
+    auto weak = [] { auto v = Far(); for (auto& m : v) { m.sigmaM = 1.0e5; } return v; };
+    {
+        CaTblPolicy p = MakeRs(true, 1000.0);
+        CaTblDecision d = p.Step(2.5, weak(), 0, 3, 3, 7u);
+        Check(d.escalated && p.GetActiveTier() == CA_TBL_TIER_2P4, "RS-1: sigma 1000 m, anchors at 400-500 m: escalates to 2.4 GHz");
+    }
+    {
+        CaTblPolicy p = MakeRs(true, 2.0);
+        CaTblDecision d = p.Step(2.5, Far(), 0, 3, 3, 7u);
+        Check(!d.escalated && p.GetActiveTier() == CA_TBL_TIER_868, "RS-1: sigma 2 m, anchors at 400-500 m: stays on 868 MHz");
+    }
+    {
+        CaTblPolicy p = MakeRs(false, 1000.0);
+        CaTblDecision d = p.Step(2.5, weak(), 0, 3, 3, 7u);
+        Check(!d.escalated && p.GetActiveTier() == CA_TBL_TIER_868, "RS-1 flag off, sigma 1000 m: stays (existing behaviour)");
     }
     std::cout << "\n  " << g_pass << " passed, " << g_fail << " failed\n";
     return g_fail == 0 ? 0 : 1;

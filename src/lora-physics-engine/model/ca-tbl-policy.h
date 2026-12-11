@@ -612,6 +612,10 @@ struct CaTblPolicyConfig
     //! gain of 2.4 GHz and of UWB are both zero and its MEASURED mean per-cycle energy on 2.4 GHz is below that on 868 MHz
     //! (>= 10 cycles of each). See CaTblPolicy::Step. False (default): off, byte-identical.
     bool benefitZeroGainCheapest = false;
+    //! RS-1 --benefitReachSigma: the 868 -> 2.4 GHz reach test and BenefitTierGain's 2.4 GHz candidate test use the radius
+    //! t2PredictRadiusM + 2.45 * sigma_pos (sigma_pos = sqrt of the largest eigenvalue of the position covariance). False
+    //! (default): the plain radius, byte-identical. UWB's reach radius is left alone.
+    bool benefitReachSigma = false;
     bool acquireNegInfo;          //!< C1 --acquireNegInfo: silent addressed gateways down-weight the acquisition particles
     bool acquireHandoverCurvature; //!< N.58 --acquireHandoverCurvature: hand over only once every range is linearisable
     //! DD 79 --acquireMirrorTest (v4): the 60-cycle smoother tests its trajectory against the reflection across its anchors'
@@ -1388,6 +1392,22 @@ class CaTblPolicy
             ++m_zgN[activeTier];
         }
         m_zgPrevTotal = totalJ;
+    }
+    /** RS-1: the 2.4 GHz reach radius the benefit rule uses this cycle (m). Plain t2PredictRadiusM unless benefitReachSigma. */
+    double ReachRadius2p4() const
+    {
+        if (!m_config.benefitReachSigma)
+        {
+            return m_config.t2PredictRadiusM;
+        }
+        const double a = FltPxx();
+        const double c = FltPyy();
+        const double b = FltPxy();
+        const double half = 0.5 * (a + c);
+        const double lmax = half + std::sqrt(std::max(0.0, 0.25 * (a - c) * (a - c) + b * b));
+        // k = 2.45 = sqrt(5.99), the 95 % radius of a 2-D Gaussian (chi-square, 2 d.o.f., 0.95 = 5.99): an anchor is "in
+        // reach" if it is within the 2.4 GHz radius of ANY position inside the filter's 95 % region. Fixed before any run.
+        return m_config.t2PredictRadiusM + 2.45 * std::sqrt(std::max(0.0, lmax));
     }
     uint64_t ZeroGainEscalations() const { return m_zgEsc; }
     uint64_t GetEvidenceBlockedT2() const { return m_evidenceBlockedT2; }

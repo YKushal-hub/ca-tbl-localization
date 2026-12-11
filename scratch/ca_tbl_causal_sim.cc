@@ -7651,6 +7651,10 @@ struct SpecOptions
     bool benefitSkip868 = false;    //!< TII-1: also skip the 868 MHz slot when it is not worth lambda per joule
     bool benefitSkip868Min3 = false; //!< TII-2: ...but only on a cycle whose active tier delivered >= 3 ranges
     bool benefitNisInflate = false;  //!< TII-3 F1: benefits computed on P x max(1, mean NIS)
+    bool benefitReachSigma = false;       //!< RS-1: the 2.4 GHz reach radius grows with the position sigma (policy)
+    bool benefitSkipKeepLift = false;     //!< KL-1: keep the 868 MHz slot when it would lift the anchor union to >= 3 from < 3
+    double worldJitterM = 0.0;            //!< WJ-1: start-position jitter of every worker, uniform in +-J m, keyed on (seed, key, worker)
+    uint32_t worldJitterKey = 0;          //!< WJ-1: the key
     bool benefitZeroGainCheapest = false; //!< ZG-1: under the benefit rule, escalate 868 -> 2.4 at zero gain when 2.4 is measured cheaper
     bool lostModeInflate = false;    //!< LOST-1: ekf5 re-opens P when >= 3 of the last 10 range NIS exceed chi^2_1(0.99)
     bool floorLog = false;           //!< --floorLog: write floorlog_<arm>_seed<N>.csv, one row per measured node per cycle (output only)
@@ -8153,6 +8157,13 @@ RunArm(CaTblPolicyMode armMode,
     {
         walker.SetPosition(g_subjectStartX, g_subjectStartY);
     }
+    if (spec.worldJitterM > 0.0) // WJ-1: keyed on (seed, key, worker 0); identical in every arm
+    {
+        std::mt19937_64 jr(static_cast<uint64_t>(seed) * 0x9E3779B97F4A7C15ULL + spec.worldJitterKey * 0xD1B54A32D192ED03ULL + 0x57A1ULL);
+        std::uniform_real_distribution<double> uj(-spec.worldJitterM, spec.worldJitterM);
+        const Vector p0j = walker.Position();
+        walker.SetPosition(p0j.x + uj(jr), p0j.y + uj(jr));
+    }
     // DD 35 --incidentRandom: the incident drawn per seed from its own stream (no other stream moves): a trail from the
     // start toward the site centre +/- 45 deg, leaving it at 15-35 min, turning 45-135 deg either way, stopping 5-15 min
     // later. The same seed gives the same incident in every arm, so designs stay paired.
@@ -8332,6 +8343,7 @@ RunArm(CaTblPolicyMode armMode,
     pcfg.benefitCost2p4J = spec.benefitCost2p4J; // TII-1
     pcfg.benefitCostUwbJ = spec.benefitCostUwbJ; // TII-1
     pcfg.benefitNisInflate = spec.benefitNisInflate; // TII-3 F1 (false by default)
+    pcfg.benefitReachSigma = spec.benefitReachSigma; // RS-1 (false by default)
     pcfg.benefitZeroGainCheapest = spec.benefitZeroGainCheapest; // ZG-1 (false by default)
     pcfg.lostModeInflate = spec.lostModeInflate;     // LOST-1 (false by default)
     // --- S2-C --- --nlosRSource (operative by default, which is 0 and changes nothing)
@@ -8809,6 +8821,14 @@ RunArm(CaTblPolicyMode armMode,
         {
             const Vector b = CollapseBuriedPos(seed, pt);
             peerWalkers.back().Bury(b.x, b.y, b.z);
+        }
+        if (spec.worldJitterM > 0.0) // WJ-1: keyed on (seed, key, worker pt)
+        {
+            std::mt19937_64 jr(static_cast<uint64_t>(seed) * 0x9E3779B97F4A7C15ULL + spec.worldJitterKey * 0xD1B54A32D192ED03ULL + 0x57A1ULL +
+                               pt * 0x632BE59BD9B4E019ULL);
+            std::uniform_real_distribution<double> uj(-spec.worldJitterM, spec.worldJitterM);
+            const Vector q = peerWalkers.back().Position();
+            peerWalkers.back().SetPosition(q.x + uj(jr), q.y + uj(jr));
         }
         const Vector ppos = peerWalkers.back().Position();
         engine868.RegisterNode(pid, ppos);
@@ -9610,6 +9630,36 @@ RunArm(CaTblPolicyMode armMode,
         if (!benefit868On)
         {
             return false;
+        }
+        if (spec.benefitSkipKeepLift && act.size() < 3)
+        {
+            // KL-1: the slot is kept only when it is predicted to lift the distinct-anchor count to >= 3, the lift that
+            // gives an observable fix. The prediction is the last 868 MHz anchor set this node heard.
+            auto cit = benefit868Cache.find(key);
+            if (cit != benefit868Cache.end())
+            {
+                std::vector<std::pair<double, double>> u;
+                for (const CaTblRangeMeasurement& m : act)
+                {
+                    u.push_back({m.anchorX, m.anchorY});
+                }
+                for (const CaTblBenefitAnchor& a : cit->second)
+                {
+                    bool dup = false;
+                    for (const auto& q : u)
+                    {
+                        dup = dup || (std::fabs(q.first - a.x) < 0.05 && std::fabs(q.second - a.y) < 0.05);
+                    }
+                    if (!dup)
+                    {
+                        u.push_back({a.x, a.y});
+                    }
+                }
+                if (u.size() >= 3)
+                {
+                    return false;
+                }
+            }
         }
         if (spec.benefitSkip868Min3 && act.size() < 3)
         {
@@ -20152,6 +20202,21 @@ main(int argc, char* argv[])
                  "alone was too sparse to fix, and five-worker A(25 m) fell below 0.95 there. Inert without "
                  "--benefitSkip868.",
                  spec.benefitSkip868Min3);
+    cmd.AddValue("benefitReachSigma",
+                 "RS-1. False (default): off, byte-identical. True (under the benefit rule): the 868 -> 2.4 GHz reach test, and "
+                 "BenefitTierGain's 2.4 GHz candidate test, use radius t2PredictRadiusM + 2.45 * sigma_pos (sigma_pos = sqrt of the "
+                 "largest eigenvalue of the position P; 2.45 = sqrt(chi2_2(0.95) = 5.99)). UWB's radius is left alone.",
+                 spec.benefitReachSigma);
+    cmd.AddValue("benefitSkipKeepLift",
+                 "KL-1. False (default): off, byte-identical. True (with --benefitSkip868): no 868 MHz skip on a cycle where the "
+                 "active tier gave < 3 ranges and the last 868 MHz anchor set would lift the distinct-anchor union to >= 3.",
+                 spec.benefitSkipKeepLift);
+    cmd.AddValue("worldJitterM",
+                 "WJ-1. 0 (default): off, byte-identical. J > 0: every worker's start position is shifted by a uniform offset in "
+                 "+-J m per axis, keyed on (seed, --worldJitterKey, worker) only, so both arms see the same shifted world. A "
+                 "world perturbation, not a policy one.",
+                 spec.worldJitterM);
+    cmd.AddValue("worldJitterKey", "WJ-1: the key of --worldJitterM.", spec.worldJitterKey);
     cmd.AddValue("benefitZeroGainCheapest",
                  "ZG-1. False (default): off, byte-identical. True (with --benefitLambda > 0 on the selected arm): a node on 868 MHz "
                  "also escalates to 2.4 GHz when the predicted gain of 2.4 GHz and of UWB are both zero and the node's MEASURED mean "
