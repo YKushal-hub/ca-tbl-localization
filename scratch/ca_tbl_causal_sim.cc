@@ -7653,6 +7653,7 @@ struct SpecOptions
     bool benefitNisInflate = false;  //!< TII-3 F1: benefits computed on P x max(1, mean NIS)
     bool benefitZeroGainCheapest = false; //!< ZG-1: under the benefit rule, escalate 868 -> 2.4 at zero gain when 2.4 is measured cheaper
     bool lostModeInflate = false;    //!< LOST-1: ekf5 re-opens P when >= 3 of the last 10 range NIS exceed chi^2_1(0.99)
+    bool floorLog = false;           //!< --floorLog: write floorlog_<arm>_seed<N>.csv, one row per measured node per cycle (output only)
     bool nisLog = false;             //!< --nisLog: write nis_<arm>_seed<N>.csv, one row per tag-0 filter update (ekf5 only)
     uint32_t benefitHeartbeat868N = 0; //!< TII-3 F2: 0 off; N: never more than N-1 consecutive 868 MHz skips per node
     double benefitSkipNisMax = 0.0;  //!< TII-3 F4: 0 off; > 0: no skip on a cycle whose active ranges' max NIS exceeds it
@@ -8391,6 +8392,39 @@ RunArm(CaTblPolicyMode armMode,
     }
     policy.Configure(pcfg);
     policy.SetAcquireSalt(nodeId); // V4: inert unless --acquireParticles
+    std::ofstream floorLogOut; // --floorLog (output only)
+    bool benefit868LastSkip = false; // --floorLog: the last TII-1 skip decision taken (set by the wrapper below)
+    auto floorLogDistinct = [](const std::vector<CaTblRangeMeasurement>& a, const std::vector<CaTblRangeMeasurement>& b) {
+        std::vector<std::pair<double, double>> u;
+        for (const auto* v : {&a, &b})
+        {
+            for (const CaTblRangeMeasurement& m : *v)
+            {
+                bool dup = false;
+                for (const auto& q : u)
+                {
+                    dup = dup || (std::fabs(q.first - m.anchorX) < 0.05 && std::fabs(q.second - m.anchorY) < 0.05);
+                }
+                if (!dup)
+                {
+                    u.push_back({m.anchorX, m.anchorY});
+                }
+            }
+        }
+        return u.size();
+    };
+    if (spec.floorLog)
+    {
+        std::ostringstream ffn;
+        ffn << traceDir << "/floorlog_" << CaTblPolicyModeName(armMode) << "_seed" << seed << ".csv";
+        floorLogOut.open(ffn.str().c_str());
+        if (!floorLogOut.is_open())
+        {
+            std::cerr << "FATAL: cannot open " << ffn.str() << " for writing\n";
+            std::exit(1);
+        }
+        floorLogOut << "t,node,activeTier,floorState,nAct,nFloor,nUnion,hadFix\n"; // state: 0 n/a, 1 skipped (TII-1), 2 ranged, 3 not ranged otherwise
+    }
     std::vector<CaTblNisRec> nisBuf;   // --nisLog
     std::ofstream nisOut;
     if (spec.nisLog)
@@ -9570,7 +9604,7 @@ RunArm(CaTblPolicyMode armMode,
     uint64_t benefit868Skipped = 0;
     const bool benefit868On =
         spec.benefitLambda > 0.0 && spec.benefitSkip868 && BenefitArmSelects(spec.benefitArm, mode);
-    auto benefitSkip868 = [&](uint32_t key,
+    auto benefitSkip868Impl = [&](uint32_t key,
                               const CaTblPolicy& pol,
                               const std::vector<CaTblRangeMeasurement>& act) -> bool {
         if (!benefit868On)
@@ -9641,6 +9675,11 @@ RunArm(CaTblPolicyMode armMode,
         }
         benefit868Memo[key] = std::make_pair(static_cast<uint64_t>(cycleIndex), skip);
         return skip;
+    };
+    auto benefitSkip868 = [&](uint32_t key, const CaTblPolicy& pol, const std::vector<CaTblRangeMeasurement>& act) -> bool {
+        const bool r = benefitSkip868Impl(key, pol, act);
+        benefit868LastSkip = r; // --floorLog bookkeeping only
+        return r;
     };
     auto cache868 = [&](uint32_t key, const std::vector<CaTblRangeMeasurement>& m868) {
         if (!benefit868On || m868.empty())
@@ -13071,6 +13110,8 @@ RunArm(CaTblPolicyMode armMode,
                     actM = rangeS(act);
                 }
                 std::vector<CaTblRangeMeasurement> floorM;
+                benefit868LastSkip = false;
+                bool floorLogRanged = false; // --floorLog
                 if (floorOn && !benefitSkip868(sb.nodeId, sb.policy, actM)) // TII-1: skip only under --benefitSkip868
                 {
                     if (preempt && pendT == CA_TBL_TIER_868)
@@ -13080,6 +13121,7 @@ RunArm(CaTblPolicyMode armMode,
                     else
                     {
                         floorM = rangeS(CA_TBL_TIER_868);
+                        floorLogRanged = true;
                         ++ex.floorCycles;
                         cache868(sb.nodeId, floorM); // TII-1
                     }
@@ -13754,6 +13796,13 @@ RunArm(CaTblPolicyMode armMode,
                 {
                     sb.policy.NoteCumulativeEnergy(ds.activeTier, sb.energy.GetTotalJ()); // ZG-1
                 }
+                if (spec.floorLog)
+                {
+                    const int st = !floorOn ? 0 : (floorLogRanged ? 2 : (benefit868LastSkip ? 1 : 3));
+                    floorLogOut << std::fixed << std::setprecision(4) << t << ',' << sb.nodeId << ',' << CaTblTierName(ds.activeTier)
+                                << ',' << st << ',' << actM.size() << ',' << floorM.size() << ','
+                                << floorLogDistinct(actM, floorM) << ',' << (ds.hadFix ? 1 : 0) << '\n';
+                }
                 *ex.trace << std::fixed << std::setprecision(4) << t << ',' << sb.nodeId << ','
                           << CaTblTierName(ds.activeTier) << ',' << CaTblTierName(ds.nextTier)
                           << ',' << CaTblTierName(fixTierS) << ',' << (usedFloorS ? 1 : 0) << ','
@@ -13964,6 +14013,7 @@ RunArm(CaTblPolicyMode armMode,
             return floorHealthyRun + 1 < floorSkipK; // K = 1 => never blocks
         };
         bool floorRanged = false;
+        benefit868LastSkip = false; // --floorLog
         // C3 --dualBase868OnNeed: the 868 MHz floor/dual-base slot is not ranged on a cycle where the active
         // 2.4 GHz tier already returned >= 3 ranges (a fix on its own).
         auto skip868Now = [&](CaTblTier act, size_t activeDelivered) -> bool {
@@ -16644,6 +16694,13 @@ RunArm(CaTblPolicyMode armMode,
         if (spec.benefitZeroGainCheapest)
         {
             policy.NoteCumulativeEnergy(d.activeTier, energy.GetTotalJ()); // ZG-1
+        }
+        if (spec.floorLog)
+        {
+            const int st = (d.activeTier == CA_TBL_TIER_868) ? 0 : (floorRanged ? 2 : (benefit868LastSkip ? 1 : 3));
+            floorLogOut << std::fixed << std::setprecision(4) << t << ",0," << CaTblTierName(d.activeTier) << ',' << st << ','
+                        << activeMeas.size() << ',' << floorMeas.size() << ',' << floorLogDistinct(activeMeas, floorMeas) << ','
+                        << (d.hadFix ? 1 : 0) << '\n';
         }
         if (nisOut.is_open())
         {
@@ -20111,6 +20168,12 @@ main(int argc, char* argv[])
                  "were 42-58 % above chi^2_1(0.99) while tracking filters were at 1-2 %. The form was chosen after "
                  "that diagnosis; the constants are fixed.",
                  spec.lostModeInflate);
+    cmd.AddValue("floorLog",
+                 "False (default): off, byte-identical. True: write floorlog_<arm>_seed<N>.csv, one row per measured node (tag 0 and "
+                 "subjects) per cycle: the 868 MHz floor slot's state (0 not applicable, 1 skipped by TII-1, 2 ranged, 3 not ranged "
+                 "otherwise), the active-tier anchor count, the floor's, the distinct-anchor count of both, and whether the cycle "
+                 "produced a fix. Output only.",
+                 spec.floorLog);
     cmd.AddValue("nisLog",
                  "False (default): nothing. True: write nis_<arm>_seed<N>.csv beside the trace -- one row per tag-0 "
                  "filter update (every range, and every position fix) with the innovation, its variance S and the NIS "
