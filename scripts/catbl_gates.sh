@@ -2445,6 +2445,21 @@ esac
 bash scripts/physics_suite_gate_selftest.sh || fail G193 "G193 negative fixtures"
 finish G193
 
+# ---------------- G198: --benefitArm (docs/DESIGN_DECISIONS.md section 82). The TII-1 predicted-benefit rule can drive
+# ca_tbl_full / ca_tbl_no_integrity instead of fixed_threshold. Default off: V0/V1 are byte-identical to a binary built
+# without the switch (needs a reference binary in BENEFIT_ARM_REF; without one that part is reported NOT RUN, not PASS),
+# V2 moves only the ca_tbl row, V3 rejects a bogus value. Exit 2 (a run failed or wrote nothing) is ERROR, not FAIL.
+# Negative fixtures in scripts/benefit_arm_gate_selftest.sh (rule 6).
+printf '\n--- G198 --benefitArm ---\n'
+bash scripts/benefit_arm_gate.sh "$PWD/build/scratch/ns3.47-ca_tbl_causal_sim-optimized" "$WORK/g198"
+case $? in
+    0) ;;
+    1) fail G198 "--benefitArm: a switch check failed" ;;
+    *) gerror G198 "--benefitArm gate could not run" ;;
+esac
+bash scripts/benefit_arm_gate_selftest.sh "$WORK/g198st" || fail G198 "G198 negative fixtures"
+finish G198
+
 # ------------------------------------------------------------------ summary
 printf '\n\n================ GATE SUMMARY (seed=%s duration=%s) ================\n' "$SEED" "$DUR"
 SUITE_BAD=0
