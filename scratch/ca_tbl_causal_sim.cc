@@ -7651,6 +7651,7 @@ struct SpecOptions
     bool benefitSkip868 = false;    //!< TII-1: also skip the 868 MHz slot when it is not worth lambda per joule
     bool benefitSkip868Min3 = false; //!< TII-2: ...but only on a cycle whose active tier delivered >= 3 ranges
     bool benefitNisInflate = false;  //!< TII-3 F1: benefits computed on P x max(1, mean NIS)
+    bool benefitZeroGainCheapest = false; //!< ZG-1: under the benefit rule, escalate 868 -> 2.4 at zero gain when 2.4 is measured cheaper
     bool lostModeInflate = false;    //!< LOST-1: ekf5 re-opens P when >= 3 of the last 10 range NIS exceed chi^2_1(0.99)
     bool nisLog = false;             //!< --nisLog: write nis_<arm>_seed<N>.csv, one row per tag-0 filter update (ekf5 only)
     uint32_t benefitHeartbeat868N = 0; //!< TII-3 F2: 0 off; N: never more than N-1 consecutive 868 MHz skips per node
@@ -8330,6 +8331,7 @@ RunArm(CaTblPolicyMode armMode,
     pcfg.benefitCost2p4J = spec.benefitCost2p4J; // TII-1
     pcfg.benefitCostUwbJ = spec.benefitCostUwbJ; // TII-1
     pcfg.benefitNisInflate = spec.benefitNisInflate; // TII-3 F1 (false by default)
+    pcfg.benefitZeroGainCheapest = spec.benefitZeroGainCheapest; // ZG-1 (false by default)
     pcfg.lostModeInflate = spec.lostModeInflate;     // LOST-1 (false by default)
     // --- S2-C --- --nlosRSource (operative by default, which is 0 and changes nothing)
     pcfg.nlosRSource = (spec.nlosRSource == "detector") ? 1 : (spec.nlosRSource == "none") ? 2 : 0;
@@ -13748,6 +13750,10 @@ RunArm(CaTblPolicyMode armMode,
                                       (stillQuietNextS && ds.nextTier == CA_TBL_TIER_868 && k == CA_TBL_TIER_868)); // DD 50
                     }
                 }
+                if (spec.benefitZeroGainCheapest)
+                {
+                    sb.policy.NoteCumulativeEnergy(ds.activeTier, sb.energy.GetTotalJ()); // ZG-1
+                }
                 *ex.trace << std::fixed << std::setprecision(4) << t << ',' << sb.nodeId << ','
                           << CaTblTierName(ds.activeTier) << ',' << CaTblTierName(ds.nextTier)
                           << ',' << CaTblTierName(fixTierS) << ',' << (usedFloorS ? 1 : 0) << ','
@@ -16635,6 +16641,10 @@ RunArm(CaTblPolicyMode armMode,
             }
         }
 
+        if (spec.benefitZeroGainCheapest)
+        {
+            policy.NoteCumulativeEnergy(d.activeTier, energy.GetTotalJ()); // ZG-1
+        }
         if (nisOut.is_open())
         {
             for (const CaTblNisRec& r : nisBuf)
@@ -18437,6 +18447,16 @@ RunArm(CaTblPolicyMode armMode,
             std::cout << "    LOST-1 lostModeInflate (" << CaTblPolicyModeName(armMode) << "): fired " << lostAll
                       << " times (tag 0 " << policy.LostModeFirings() << ")\n";
         }
+        if (spec.benefitZeroGainCheapest)
+        {
+            uint64_t zgAll = 0;
+            for (const CaTblTagState& ts : tags)
+            {
+                zgAll += ts.policy.ZeroGainEscalations();
+            }
+            std::cout << "    ZG-1 benefitZeroGainCheapest (" << CaTblPolicyModeName(armMode) << "): escalations " << zgAll
+                      << " (tag 0 " << policy.ZeroGainEscalations() << ")\n";
+        }
         if (spec.relayNisInflate)
         {
             std::cout << "    B1 relayNisInflate (" << CaTblPolicyModeName(armMode) << "): tag-0 running NIS "
@@ -20075,6 +20095,13 @@ main(int argc, char* argv[])
                  "alone was too sparse to fix, and five-worker A(25 m) fell below 0.95 there. Inert without "
                  "--benefitSkip868.",
                  spec.benefitSkip868Min3);
+    cmd.AddValue("benefitZeroGainCheapest",
+                 "ZG-1. False (default): off, byte-identical. True (with --benefitLambda > 0 on the selected arm): a node on 868 MHz "
+                 "also escalates to 2.4 GHz when the predicted gain of 2.4 GHz and of UWB are both zero and the node's MEASURED mean "
+                 "per-cycle energy on active 2.4 GHz is below its measured mean on active 868 MHz (each from >= 10 cycles). Why: "
+                 "MIRROR-CATBL found ca_tbl_full's unreachable subjects held on active 868 MHz (about 19.5 mJ per cycle against "
+                 "14-15.6 on 2.4 GHz) because the benefit rule's only 868 -> 2.4 trigger needs 3 ranges within the 2.4 GHz radius.",
+                 spec.benefitZeroGainCheapest);
     cmd.AddValue("lostModeInflate",
                  "LOST-1. False (default): off, byte-identical. True: every ekf5 filter counts, over its last 10 ungated "
                  "range updates, those with NIS > chi^2_1(0.99) = 6.635; at >= 3 it re-opens the position covariance to "

@@ -608,6 +608,10 @@ struct CaTblPolicyConfig
     //! LOST-1 --lostModeInflate: ekf5 re-opens its position covariance when >= 3 of the last 10 range NIS exceed
     //! chi^2_1(0.99). See CaTblImuEkf::SetLostMode. False (default): off, byte-identical.
     bool lostModeInflate = false;
+    //! ZG-1 --benefitZeroGainCheapest: under the benefit rule, a node on 868 MHz also escalates to 2.4 GHz when the predicted
+    //! gain of 2.4 GHz and of UWB are both zero and its MEASURED mean per-cycle energy on 2.4 GHz is below that on 868 MHz
+    //! (>= 10 cycles of each). See CaTblPolicy::Step. False (default): off, byte-identical.
+    bool benefitZeroGainCheapest = false;
     bool acquireNegInfo;          //!< C1 --acquireNegInfo: silent addressed gateways down-weight the acquisition particles
     bool acquireHandoverCurvature; //!< N.58 --acquireHandoverCurvature: hand over only once every range is linearisable
     //! DD 79 --acquireMirrorTest (v4): the 60-cycle smoother tests its trajectory against the reflection across its anchors'
@@ -1374,6 +1378,18 @@ class CaTblPolicy
     //! Escalations suppressed because fewer than 3 UWB anchors were predicted in range.
     uint64_t GetPredictBlockedCoverage() const { return m_predictBlockedCoverage; }
     //! 868->2.4 escalations suppressed because tier 2 had no recent neighbour evidence.
+    /** ZG-1: the driver reports the node's cumulative energy (J) after a cycle that ran on `activeTier`; the policy keeps
+     *  a running mean of the per-cycle difference by tier. Called only under --benefitZeroGainCheapest. */
+    void NoteCumulativeEnergy(CaTblTier activeTier, double totalJ)
+    {
+        if (m_zgPrevTotal >= 0.0)
+        {
+            m_zgSumJ[activeTier] += totalJ - m_zgPrevTotal;
+            ++m_zgN[activeTier];
+        }
+        m_zgPrevTotal = totalJ;
+    }
+    uint64_t ZeroGainEscalations() const { return m_zgEsc; }
     uint64_t GetEvidenceBlockedT2() const { return m_evidenceBlockedT2; }
     uint64_t GetDeescalationCount() const { return m_deescalations; }
     uint64_t GetSuspectCount() const { return m_suspects; }
@@ -1526,6 +1542,10 @@ class CaTblPolicy
     CaTblTier m_tier;
     uint32_t m_deescalateCounter;
 
+    double m_zgSumJ[3] = {0.0, 0.0, 0.0}; //!< ZG-1: sum of measured per-cycle joules by the tier active that cycle
+    uint64_t m_zgN[3] = {0, 0, 0};
+    double m_zgPrevTotal = -1.0;
+    uint64_t m_zgEsc = 0;
     uint64_t m_escalations;
     uint32_t m_consecutiveRejections;
     uint64_t m_reinitFallbackCount;

@@ -2936,6 +2936,7 @@ CaTblPolicy::StepImpl(double dt,
         const double cost = (tier == CA_TBL_TIER_UWB) ? m_config.benefitCostUwbJ : m_config.benefitCost2p4J;
         return cost > 0.0 ? BenefitTierGain(tier, meas) / cost : 0.0;
     };
+    bool zgWanted = false; // ZG-1: this cycle's wantEscalate came from the zero-gain rule
     if (benefitRule)
     {
         // 868 -> 2.4: under the dual base 2.4 GHz is ranged every cycle whatever the tier, so its marginal cost is
@@ -2953,6 +2954,23 @@ CaTblPolicy::StepImpl(double dt,
                 }
             }
             wantEscalate = near2 >= static_cast<int32_t>(std::max<uint32_t>(m_config.t2PredictMinAnchors, 1));
+            // ZG-1 --benefitZeroGainCheapest. "When nothing is worth buying, sit on the cheaper tier": the benefit-per-joule
+            // logic at zero gain. Escalate 868 -> 2.4 GHz when (a) the predicted gain of 2.4 GHz is zero, (b) the
+            // predicted gain of UWB is zero, and (c) this node's MEASURED mean per-cycle energy on active 2.4 GHz is below
+            // its measured mean on active 868 MHz. No fitted constant: the costs are the node's own (the driver feeds
+            // cumulative joules by active tier). WARM-UP: a tier's cost is unknown until it has kZgWarm = 10 sampled
+            // cycles (= 25 s at dt 2.5 s). The relative error of a mean of N cycles is cv / sqrt(N); 10 cycles give about
+            // a third of the per-cycle spread, which is assumed (not measured here) to be small against the ~25 % gap
+            // between 868 and 2.4 GHz cycles seen in the MIRROR traces (19.5 against 14-15.6 mJ). Unknown -> no
+            // escalation (the existing behaviour). Chosen before any run; not to be changed after one.
+            if (!wantEscalate && m_config.benefitZeroGainCheapest && m_zgN[CA_TBL_TIER_868] >= 10 && m_zgN[CA_TBL_TIER_2P4] >= 10 /* kZgWarm */ &&
+                m_zgSumJ[CA_TBL_TIER_2P4] / static_cast<double>(m_zgN[CA_TBL_TIER_2P4]) <
+                    m_zgSumJ[CA_TBL_TIER_868] / static_cast<double>(m_zgN[CA_TBL_TIER_868]) &&
+                BenefitTierGain(CA_TBL_TIER_2P4, meas) <= 0.0 && BenefitTierGain(CA_TBL_TIER_UWB, meas) <= 0.0)
+            {
+                wantEscalate = true;
+                zgWanted = true;
+            }
         }
         else if (m_tier == CA_TBL_TIER_2P4)
         {
@@ -3330,6 +3348,10 @@ CaTblPolicy::StepImpl(double dt,
         }
         else if (m_tier < CA_TBL_TIER_UWB)
         {
+            if (zgWanted)
+            {
+                ++m_zgEsc; // ZG-1
+            }
             m_tier = TierAbove(m_tier);
             m_escalations++;
             d.escalated = true;
