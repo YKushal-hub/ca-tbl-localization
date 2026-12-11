@@ -30,9 +30,10 @@ Check(bool ok, const char* what)
 }
 
 static CaTblPolicy
-MakeRs(bool flag, double sigma)
+MakeRs(bool flag, double sigma, bool escOnly = false)
 {
     CaTblPolicyConfig cfg;
+    cfg.benefitReachSigmaEscOnly = escOnly;
     cfg.mode = CA_TBL_MODE_FULL;
     cfg.benefitLambda = 100.0;
     cfg.benefitReachSigma = flag;
@@ -168,6 +169,19 @@ main(int argc, char* argv[])
         CaTblPolicy p = MakeRs(false, 1000.0);
         CaTblDecision d = p.Step(2.5, weak(), 0, 3, 3, 7u);
         Check(!d.escalated && p.GetActiveTier() == CA_TBL_TIER_868, "RS-1 flag off, sigma 1000 m: stays (existing behaviour)");
+    }
+    // RS-2 --benefitReachSigmaEscOnly: escalation still fires at sigma 1000 m, and BenefitTierGain(2.4) equals its flag-off value.
+    {
+        CaTblPolicy p = MakeRs(true, 1000.0, true);
+        const double gOn = p.BenefitTierGain(CA_TBL_TIER_2P4, weak());
+        CaTblPolicy q = MakeRs(false, 1000.0, false);
+        const double gOff = q.BenefitTierGain(CA_TBL_TIER_2P4, weak());
+        CaTblPolicy r = MakeRs(true, 1000.0, false);
+        const double gRs1 = r.BenefitTierGain(CA_TBL_TIER_2P4, weak());
+        CaTblDecision d = p.Step(2.5, weak(), 0, 3, 3, 7u);
+        Check(d.escalated && p.GetActiveTier() == CA_TBL_TIER_2P4, "RS-2: sigma 1000 m, escalation count widened: escalates");
+        Check(gOn == gOff, "RS-2: BenefitTierGain(2.4 GHz) at sigma 1000 m equals its flag-off value");
+        Check(gRs1 != gOff, "RS-2 control: without EscOnly, RS-1 changes BenefitTierGain(2.4 GHz) (so the equality above is not vacuous)");
     }
     std::cout << "\n  " << g_pass << " passed, " << g_fail << " failed\n";
     return g_fail == 0 ? 0 : 1;

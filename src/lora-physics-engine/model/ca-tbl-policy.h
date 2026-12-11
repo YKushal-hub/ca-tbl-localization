@@ -616,6 +616,9 @@ struct CaTblPolicyConfig
     //! t2PredictRadiusM + 2.45 * sigma_pos (sigma_pos = sqrt of the largest eigenvalue of the position covariance). False
     //! (default): the plain radius, byte-identical. UWB's reach radius is left alone.
     bool benefitReachSigma = false;
+    //! RS-2 --benefitReachSigmaEscOnly (with benefitReachSigma): only the 868 -> 2.4 GHz escalation count uses the widened radius;
+    //! BenefitTierGain's 2.4 GHz candidate radius stays t2PredictRadiusM, so ZG-1's gain <= 0 test is unaffected.
+    bool benefitReachSigmaEscOnly = false;
     bool acquireNegInfo;          //!< C1 --acquireNegInfo: silent addressed gateways down-weight the acquisition particles
     bool acquireHandoverCurvature; //!< N.58 --acquireHandoverCurvature: hand over only once every range is linearisable
     //! DD 79 --acquireMirrorTest (v4): the 60-cycle smoother tests its trajectory against the reflection across its anchors'

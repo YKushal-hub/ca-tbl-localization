@@ -7651,6 +7651,7 @@ struct SpecOptions
     bool benefitSkip868 = false;    //!< TII-1: also skip the 868 MHz slot when it is not worth lambda per joule
     bool benefitSkip868Min3 = false; //!< TII-2: ...but only on a cycle whose active tier delivered >= 3 ranges
     bool benefitNisInflate = false;  //!< TII-3 F1: benefits computed on P x max(1, mean NIS)
+    bool benefitReachSigmaEscOnly = false; //!< RS-2: with --benefitReachSigma, only the escalation count widens
     bool benefitReachSigma = false;       //!< RS-1: the 2.4 GHz reach radius grows with the position sigma (policy)
     bool benefitSkipKeepLift = false;     //!< KL-1: keep the 868 MHz slot when it would lift the anchor union to >= 3 from < 3
     double worldJitterM = 0.0;            //!< WJ-1: start-position jitter of every worker, uniform in +-J m, keyed on (seed, key, worker)
@@ -8343,6 +8344,7 @@ RunArm(CaTblPolicyMode armMode,
     pcfg.benefitCost2p4J = spec.benefitCost2p4J; // TII-1
     pcfg.benefitCostUwbJ = spec.benefitCostUwbJ; // TII-1
     pcfg.benefitNisInflate = spec.benefitNisInflate; // TII-3 F1 (false by default)
+    pcfg.benefitReachSigmaEscOnly = spec.benefitReachSigmaEscOnly; // RS-2 (false by default)
     pcfg.benefitReachSigma = spec.benefitReachSigma; // RS-1 (false by default)
     pcfg.benefitZeroGainCheapest = spec.benefitZeroGainCheapest; // ZG-1 (false by default)
     pcfg.lostModeInflate = spec.lostModeInflate;     // LOST-1 (false by default)
@@ -20207,6 +20209,11 @@ main(int argc, char* argv[])
                  "BenefitTierGain's 2.4 GHz candidate test, use radius t2PredictRadiusM + 2.45 * sigma_pos (sigma_pos = sqrt of the "
                  "largest eigenvalue of the position P; 2.45 = sqrt(chi2_2(0.95) = 5.99)). UWB's radius is left alone.",
                  spec.benefitReachSigma);
+    cmd.AddValue("benefitReachSigmaEscOnly",
+                 "RS-2. False (default): off, byte-identical. True, together with --benefitReachSigma: only the 868 -> 2.4 GHz "
+                 "escalation anchor count uses the widened radius; BenefitTierGain's 2.4 GHz candidate radius stays plain, so the "
+                 "zero-gain rule's gain <= 0 test is unaffected (RS-1 widened both and vetoed ZG-1 for unreachable nodes).",
+                 spec.benefitReachSigmaEscOnly);
     cmd.AddValue("benefitSkipKeepLift",
                  "KL-1. False (default): off, byte-identical. True (with --benefitSkip868): no 868 MHz skip on a cycle where the "
                  "active tier gave < 3 ranges and the last 868 MHz anchor set would lift the distinct-anchor union to >= 3.",

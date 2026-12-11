@@ -73,7 +73,8 @@ double
 CaTblPolicy::BenefitTierGain(CaTblTier tier, const std::vector<CaTblRangeMeasurement>& meas) const
 {
     const bool uwb = (tier == CA_TBL_TIER_UWB);
-    const double reach = uwb ? m_config.uwbPredictRadiusM : ReachRadius2p4(); // RS-1: UWB's radius is left alone
+    const double reach = uwb ? m_config.uwbPredictRadiusM
+                          : (m_config.benefitReachSigmaEscOnly ? m_config.t2PredictRadiusM : ReachRadius2p4()); // RS-1/RS-2: UWB's radius is left alone
     const double sig = uwb ? m_config.benefitSigmaUwbM : m_config.benefitSigma2p4M;
     std::vector<CaTblBenefitAnchor> cand;
     for (const CaTblRangeMeasurement& m : meas)
