@@ -1120,6 +1120,13 @@ void LoRaPhysicsEngineTest::DoRun()
         probeCfg.receiver.softThresholdEnabled = false;
         probeCfg.receiver.linkHysteresisMarginDb = 0.0;
         probeCfg.propagation.pathLossExponent = DistributionParam::Fixed(3.5);
+        // Position uncertainty (Sub.21) is on by default (horizontal error Normal(5, 2) m), and its range bias
+        // enters the link budget as propagationLossBiasDb (rangeErrorNoLinkLeak defaults to false): +-0.025 dB
+        // per call at this 962 m link. The probe's one draw sets the threshold for every trial, so one offset
+        // shared by all 1000 trials spread the expected PDR with SD 0.017 across seeds. With binomial noise
+        // (SD 0.016) that failed the (0.45, 0.55) window at 9 of RngRun 1..200 (2026-12-11 sweep). This test is
+        // about the logistic, not GPS error, so the submodule is off here.
+        probeCfg.nodePositionUncertainty.enabled = false;
 
         Vector tx(0, 0, 1.5);
         Vector rx(962, 0, 30.0);
@@ -1136,17 +1143,22 @@ void LoRaPhysicsEngineTest::DoRun()
         LoRaPhysicsEngine engine;
         engine.Initialize(cfg);
         int successes = 0;
-        const int count = 1000;
+        // 4000 trials: the binomial SE at p = 0.5 is 0.0079, so (0.465, 0.535) is +-4.4 SE (~1e-5 false failures
+        // per seed), and it still rejects a 0.1 dB mis-centring (expected PDR 0.429).
+        const int count = 4000;
+        double maxRxDeviationDb = 0.0;
         for (int i = 0; i < count; ++i) {
             PhysicsResult res = engine.ProcessTransmission(9100 + i, 1, tx, rx, 14.0, 7, 125000.0, 0, Seconds(i * 0.01));
+            maxRxDeviationDb = std::max(maxRxDeviationDb, std::abs(res.rxPowerDbm - baseline.rxPowerDbm));
             if (res.packetReceived) {
                 successes++;
             }
         }
 
         double pdr = (double)successes / count;
-        NS_TEST_ASSERT_MSG_GT(pdr, 0.45, "Soft receiver threshold produced below-expected PDR at exact threshold");
-        NS_TEST_ASSERT_MSG_LT(pdr, 0.55, "Soft receiver threshold produced above-expected PDR at exact threshold");
+        NS_TEST_ASSERT_MSG_LT(maxRxDeviationDb, 1e-9, "Probe link rx power varies between calls; the threshold is not at the trials' rx power");
+        NS_TEST_ASSERT_MSG_GT(pdr, 0.465, "Soft receiver threshold produced below-expected PDR at exact threshold");
+        NS_TEST_ASSERT_MSG_LT(pdr, 0.535, "Soft receiver threshold produced above-expected PDR at exact threshold");
     }
 
     // ----------------------------------------------------
