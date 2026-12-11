@@ -605,6 +605,9 @@ struct CaTblPolicyConfig
     //! TII-3 F1 --benefitNisInflate: before any benefit is computed, P is scaled by max(1, the filter's running mean
     //! NIS), so an over-confident filter predicts larger gains and keeps ranging. False (default): P as it is.
     bool benefitNisInflate = false;
+    //! LOST-1 --lostModeInflate: ekf5 re-opens its position covariance when >= 3 of the last 10 range NIS exceed
+    //! chi^2_1(0.99). See CaTblImuEkf::SetLostMode. False (default): off, byte-identical.
+    bool lostModeInflate = false;
     bool acquireNegInfo;          //!< C1 --acquireNegInfo: silent addressed gateways down-weight the acquisition particles
     bool acquireHandoverCurvature; //!< N.58 --acquireHandoverCurvature: hand over only once every range is linearisable
     //! DD 79 --acquireMirrorTest (v4): the 60-cycle smoother tests its trajectory against the reflection across its anchors'
@@ -1192,6 +1195,7 @@ class CaTblPolicy
      *  Observation only; the update's arithmetic never reads it. SetNisCtx labels who is fusing. */
     void SetNisLog(std::vector<CaTblNisRec>* sink) { m_ekf5.SetNisLog(sink); }
     void SetNisCtx(int ctx) { m_ekf5.SetNisCtx(ctx); }
+    uint64_t LostModeFirings() const { return m_ekf5.LostModeFirings(); } //!< --lostModeInflate
 
     //! --imuFilter=ekf5: predictions from a moving IMU step / with no displacement, and the
     //! filter's current heading-offset, gyro-bias (rad/s) and stride-scale estimates.

@@ -152,6 +152,29 @@ class CaTblImuEkf
     void EnableNisTracking() { m_trackNis = true; }
     /** --nisLog: append one record per filter update (range, or position fix) to *sink; nullptr (default) logs nothing.
      *  Observation only: nothing the update computes reads these. ctx labels who is fusing (set by the policy). */
+    /** --lostModeInflate (LOST-1; default off, then nothing below is read or written by an update).
+     *  DETECTOR. Over the last kLostN = 10 ungated range updates of this filter (every source), count those whose NIS
+     *  exceeds kLostChi = 6.635 = chi^2_1(0.99). Fire when the count is >= kLostK = 3.
+     *  DERIVATION. Under a consistent filter a range's NIS is chi^2_1, so P(NIS > 6.635) = 1 %; measured on the BEN
+     *  A_cur tracking seeds (3202-3204) the exceedance is ~2 % (868 MHz 5 %, 2.4 GHz 1-2 %: tails heavier than chi^2).
+     *  P(>= 3 of 10 | p = 0.02) = 8.6e-4, ~1e-3 per update; with p = 0.01 it is 1.1e-4. On the persistently lost
+     *  seeds 2.4 GHz exceedance is 42-58 %, P(>= 3 of 10) ~ 0.9. A count is used, not a mean, because the mean of
+     *  NIS is dominated by its heavy tail (mean10 > chi^2_10(0.99)/10 false-alarmed in 5.6 % of tracking cycles).
+     *  DISCLOSURE. This FORM (a sign test) was chosen AFTER the Phase A analysis on BEN seeds 3201-3214; the constants
+     *  10, 6.635, 3 were fixed before any run of it and are not to be changed after one. It will not catch
+     *  seed-3206-type drift (100-300 m errors with near-calibrated NIS).
+     *  ACTION. Re-open the position covariance to the acquisition prior: Pxx, Pyy <- max(current, the variance the filter
+     *  was Init()-ed with), Pxy <- 0, position's cross-covariance with theta, b, s zeroed (as SetPositionCov does, which
+     *  keeps P positive semi-definite); the estimate is kept. The window smoother is cleared (as ReinitPosition and
+     *  SetPositionCov do): otherwise its next solve replaces P by the window's own marginal and undoes the re-opening.
+     *  REFRACTORY. The count restarts from empty; 10 new updates must accrue before it can fire again.
+     *  Applies to every CaTblPolicy filter configured with the flag (every arm, every measured node), under
+     *  --imuFilter=ekf5 only. */
+    void SetLostMode(bool on) { m_lostOn = on; }
+    uint64_t LostModeFirings() const { return m_lostFired; }
+    static constexpr int kLostN = 10;
+    static constexpr double kLostChi = 6.635;
+    static constexpr int kLostK = 3;
     void SetNisLog(std::vector<CaTblNisRec>* sink) { m_nisLog = sink; }
     void SetNisCtx(int ctx) { m_nisCtx = ctx; }
     double NisMean() const { return m_nisN > 0 ? m_nisMean : 1.0; }
@@ -495,6 +518,15 @@ class CaTblImuEkf
     void ConsAfterGain(const double* K, int nK, const double* HP); //!< X_b -= K (H X_b), every anchor
     void ConsAfterTransition(const double F[N][N]);
     void UpdateConsider(const std::vector<CaTblRangeMeasurement>& meas, const std::vector<double>& varM2);
+    bool m_lostOn = false;
+    bool m_lostPending = false;
+    uint64_t m_lostFired = 0;
+    double m_initVar = 1e4; //!< the position variance Init() seeded: the acquisition prior
+    std::array<uint8_t, kLostN> m_lostBuf{};
+    int m_lostCount = 0; //!< entries held (<= kLostN)
+    int m_lostHead = 0;
+    void NoteLost(double nis); //!< no-op unless m_lostOn
+    void ApplyLostMode();
     std::vector<CaTblNisRec>* m_nisLog = nullptr;
     int m_nisCtx = 0;
     void LogRange(const CaTblRangeMeasurement& m, double innov, double S, bool gated);

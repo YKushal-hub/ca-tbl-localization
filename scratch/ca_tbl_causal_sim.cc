@@ -7651,6 +7651,7 @@ struct SpecOptions
     bool benefitSkip868 = false;    //!< TII-1: also skip the 868 MHz slot when it is not worth lambda per joule
     bool benefitSkip868Min3 = false; //!< TII-2: ...but only on a cycle whose active tier delivered >= 3 ranges
     bool benefitNisInflate = false;  //!< TII-3 F1: benefits computed on P x max(1, mean NIS)
+    bool lostModeInflate = false;    //!< LOST-1: ekf5 re-opens P when >= 3 of the last 10 range NIS exceed chi^2_1(0.99)
     bool nisLog = false;             //!< --nisLog: write nis_<arm>_seed<N>.csv, one row per tag-0 filter update (ekf5 only)
     uint32_t benefitHeartbeat868N = 0; //!< TII-3 F2: 0 off; N: never more than N-1 consecutive 868 MHz skips per node
     double benefitSkipNisMax = 0.0;  //!< TII-3 F4: 0 off; > 0: no skip on a cycle whose active ranges' max NIS exceeds it
@@ -8329,6 +8330,7 @@ RunArm(CaTblPolicyMode armMode,
     pcfg.benefitCost2p4J = spec.benefitCost2p4J; // TII-1
     pcfg.benefitCostUwbJ = spec.benefitCostUwbJ; // TII-1
     pcfg.benefitNisInflate = spec.benefitNisInflate; // TII-3 F1 (false by default)
+    pcfg.lostModeInflate = spec.lostModeInflate;     // LOST-1 (false by default)
     // --- S2-C --- --nlosRSource (operative by default, which is 0 and changes nothing)
     pcfg.nlosRSource = (spec.nlosRSource == "detector") ? 1 : (spec.nlosRSource == "none") ? 2 : 0;
     pcfg.acquireMinAnchors = spec.acquireMinAnchors; // --- S2-C --- (0 by default: off)
@@ -18425,6 +18427,16 @@ RunArm(CaTblPolicyMode armMode,
             }
         }
         ReportFinderDuty(CaTblPolicyModeName(armMode), finderMacAll, durationS); // DD 60
+        if (spec.lostModeInflate)
+        {
+            uint64_t lostAll = 0;
+            for (const CaTblTagState& ts : tags)
+            {
+                lostAll += ts.policy.LostModeFirings();
+            }
+            std::cout << "    LOST-1 lostModeInflate (" << CaTblPolicyModeName(armMode) << "): fired " << lostAll
+                      << " times (tag 0 " << policy.LostModeFirings() << ")\n";
+        }
         if (spec.relayNisInflate)
         {
             std::cout << "    B1 relayNisInflate (" << CaTblPolicyModeName(armMode) << "): tag-0 running NIS "
@@ -20063,6 +20075,15 @@ main(int argc, char* argv[])
                  "alone was too sparse to fix, and five-worker A(25 m) fell below 0.95 there. Inert without "
                  "--benefitSkip868.",
                  spec.benefitSkip868Min3);
+    cmd.AddValue("lostModeInflate",
+                 "LOST-1. False (default): off, byte-identical. True: every ekf5 filter counts, over its last 10 ungated "
+                 "range updates, those with NIS > chi^2_1(0.99) = 6.635; at >= 3 it re-opens the position covariance to "
+                 "the acquisition prior (Pxx, Pyy <- max(current, the Init variance), Pxy <- 0), keeps the estimate, "
+                 "clears the window smoother and must see 10 new updates before it can fire again. Why: BEN-CATBL "
+                 "found a filter lost for a whole run at traceSigma 5-50 m^2 with errM > 1 km; its 2.4 GHz innovations "
+                 "were 42-58 % above chi^2_1(0.99) while tracking filters were at 1-2 %. The form was chosen after "
+                 "that diagnosis; the constants are fixed.",
+                 spec.lostModeInflate);
     cmd.AddValue("nisLog",
                  "False (default): nothing. True: write nis_<arm>_seed<N>.csv beside the trace -- one row per tag-0 "
                  "filter update (every range, and every position fix) with the innovation, its variance S and the NIS "

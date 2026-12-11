@@ -37,6 +37,7 @@ CaTblImuEkf::Init(double x,
     m_x[1] = y;
     m_P[0][0] = posVar;
     m_P[1][1] = posVar;
+    m_initVar = posVar; // --lostModeInflate's acquisition prior
     m_P[2][2] = thetaVar;
     m_P[3][3] = biasVar;
     m_P[4][4] = strideVar;
@@ -753,6 +754,67 @@ CaTblImuEkf::Update(const std::vector<CaTblRangeMeasurement>& meas, const std::v
             WinSolve(); // --ekf5Window
         }
     }
+    if (m_lostPending)
+    {
+        ApplyLostMode(); // --lostModeInflate; after the window solve, which would otherwise overwrite P
+    }
+}
+
+void
+CaTblImuEkf::NoteLost(double nis)
+{
+    if (!m_lostOn || !std::isfinite(nis))
+    {
+        return;
+    }
+    m_lostBuf[m_lostHead] = (nis > kLostChi) ? 1 : 0;
+    m_lostHead = (m_lostHead + 1) % kLostN;
+    if (m_lostCount < kLostN)
+    {
+        ++m_lostCount;
+    }
+    if (m_lostCount == kLostN)
+    {
+        int c = 0;
+        for (int i = 0; i < kLostN; ++i)
+        {
+            c += m_lostBuf[i];
+        }
+        if (c >= kLostK)
+        {
+            m_lostPending = true;
+        }
+    }
+}
+
+void
+CaTblImuEkf::ApplyLostMode()
+{
+    m_lostPending = false;
+    ++m_lostFired;
+    m_lostCount = 0; // refractory: ten new updates before it can fire again
+    m_lostHead = 0;
+    m_lostBuf.fill(0);
+    m_P[0][0] = std::max(m_P[0][0], m_initVar);
+    m_P[1][1] = std::max(m_P[1][1], m_initVar);
+    m_P[0][1] = m_P[1][0] = 0.0;
+    for (int i = 0; i < 2; ++i)
+    {
+        for (int j = 2; j < N; ++j)
+        {
+            m_P[i][j] = m_P[j][i] = 0.0;
+        }
+    }
+    for (auto& kv : m_cons)
+    {
+        kv.second.X[0][0] = kv.second.X[0][1] = kv.second.X[1][0] = kv.second.X[1][1] = 0.0;
+        for (int i = 2; i < N; ++i)
+        {
+            kv.second.X[i][0] = kv.second.X[i][1] = 0.0; // position's cross-covariance with the finder offsets, as ReinitPosition
+        }
+    }
+    WinClear();
+    SnapshotPrior();
 }
 
 void
@@ -858,6 +920,7 @@ CaTblImuEkf::UpdateBody(const std::vector<CaTblRangeMeasurement>& meas, const st
             }
         }
         NoteNis(innovation * innovation / S); // --relayNisInflate; a no-op unless enabled
+        NoteLost(innovation * innovation / S); // --lostModeInflate; a no-op unless enabled
         if (m_nisLog)
         {
             LogRange(meas[k], innovation, S, false); // --nisLog
@@ -1396,6 +1459,7 @@ CaTblImuEkf::UpdateRobust(const std::vector<CaTblRangeMeasurement>& meas, const 
         }
         const double v = meas[k].rangeM - r;
         NoteNis(v * v / S); // --relayNisInflate; a no-op unless enabled
+        NoteLost(v * v / S); // --lostModeInflate
         if (m_nisLog)
         {
             LogRange(meas[k], v, S, gate && v * v / S > kGate1); // --nisLog
@@ -1666,6 +1730,7 @@ CaTblImuEkf::UpdateConsider(const std::vector<CaTblRangeMeasurement>& meas, cons
             }
         }
         NoteNis(innovation * innovation / S);
+        NoteLost(innovation * innovation / S); // --lostModeInflate
         if (m_nisLog)
         {
             LogRange(mm, innovation, S, false); // --nisLog
