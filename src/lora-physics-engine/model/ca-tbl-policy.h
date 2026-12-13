@@ -618,6 +618,13 @@ struct CaTblPolicyConfig
     //! fixedVarThresholdM2 and true again when tr(P) > fixedVarThresholdM2 (FT's own hysteresis band; no new constant).
     //! While U is false CA's own rules run unchanged. False (default): off, byte-identical.
     bool twoPhaseFlatUntilLock = false;
+    //! RS-2 --caFilterReseed: only the CA modes (FULL, NO_INTEGRITY); FIXED_THRESHOLD never. On a cycle with >= 3 ranges from
+    //! >= 3 distinct anchors, a weighted multilateration from this cycle's ranges alone (the filter's own per-range variances)
+    //! is accepted if its normalised residual passes chi^2_{0.99}(n-2) (n = 3: every range within 3 sigma) and is not mirror-
+    //! ambiguous; if it disagrees with the filter (Mahalanobis^2 under P_filter + P_fix > 9.21 = chi^2_2(0.99)) the position is
+    //! set to the fix and the position covariance to P_fix (ekf5: other states kept, cross terms zeroed, window smoother
+    //! cleared). Refractory 5 cycles. False (default): off, byte-identical.
+    bool caFilterReseed = false;
     //! RS-1 --benefitReachSigma: the 868 -> 2.4 GHz reach test and BenefitTierGain's 2.4 GHz candidate test use the radius
     //! t2PredictRadiusM + 2.45 * sigma_pos (sigma_pos = sqrt of the largest eigenvalue of the position covariance). False
     //! (default): the plain radius, byte-identical. UWB's reach radius is left alone.
@@ -1419,6 +1426,10 @@ class CaTblPolicy
         return m_config.t2PredictRadiusM + 2.45 * std::sqrt(std::max(0.0, lmax));
     }
     uint64_t ZeroGainEscalations() const { return m_zgEsc; }
+    uint64_t ReseedAttempts() const { return m_rsAttempts; }
+    uint64_t ReseedAccepted() const { return m_rsAccepted; }
+    uint64_t ReseedAmbiguous() const { return m_rsAmbiguous; }
+    uint64_t Reseeds() const { return m_rsReseeds; }
     /** TP-1: true while the node is in the flat (FT-identical) phase; the driver then never skips the 868 MHz floor slot. */
     bool TwoPhaseFlat() const { return m_config.twoPhaseFlatUntilLock && m_twoPhaseU; }
     uint64_t TwoPhaseUncertainCycles() const { return m_tpUncertain; }
@@ -1580,6 +1591,12 @@ class CaTblPolicy
     uint64_t m_zgN[3] = {0, 0, 0};
     double m_zgPrevTotal = -1.0;
     uint64_t m_zgEsc = 0;
+    bool TryCaFilterReseed(const std::vector<CaTblRangeMeasurement>& meas, const std::vector<double>& varM2); //!< RS-2
+    uint64_t m_rsAttempts = 0;  //!< RS-2
+    uint64_t m_rsAccepted = 0;  //!< RS-2: a sound (residual-passing, unambiguous) fix
+    uint64_t m_rsAmbiguous = 0; //!< RS-2: rejected as mirror-ambiguous
+    uint64_t m_rsReseeds = 0;   //!< RS-2
+    int32_t m_rsRefractory = 0; //!< RS-2: cycles left before another reseed is allowed
     bool m_twoPhaseU = true;       //!< TP-1: the node's uncertainty flag U
     uint64_t m_tpUncertain = 0;    //!< TP-1: node-cycles decided with U true
     uint64_t m_tpCycles = 0;       //!< TP-1: node-cycles decided

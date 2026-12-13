@@ -7657,6 +7657,7 @@ struct SpecOptions
     double worldJitterM = 0.0;            //!< WJ-1: start-position jitter of every worker, uniform in +-J m, keyed on (seed, key, worker)
     uint32_t worldJitterKey = 0;          //!< WJ-1: the key
     bool benefitZeroGainCheapest = false; //!< ZG-1: under the benefit rule, escalate 868 -> 2.4 at zero gain when 2.4 is measured cheaper
+    bool caFilterReseed = false;          //!< RS-2: CA arms reseed the filter position from a sound multilateration of the cycle's own ranges when it disagrees
     bool twoPhaseFlatUntilLock = false;   //!< TP-1: a CA node takes FT's tier decision and keeps the 868 MHz floor slot until its tr(P) falls to FT's demotion threshold
     bool lostModeInflate = false;    //!< LOST-1: ekf5 re-opens P when >= 3 of the last 10 range NIS exceed chi^2_1(0.99)
     bool floorLog = false;           //!< --floorLog: write floorlog_<arm>_seed<N>.csv, one row per measured node per cycle (output only)
@@ -8349,6 +8350,7 @@ RunArm(CaTblPolicyMode armMode,
     pcfg.benefitReachSigma = spec.benefitReachSigma; // RS-1 (false by default)
     pcfg.benefitZeroGainCheapest = spec.benefitZeroGainCheapest; // ZG-1 (false by default)
     pcfg.twoPhaseFlatUntilLock = spec.twoPhaseFlatUntilLock;     // TP-1 (false by default)
+    pcfg.caFilterReseed = spec.caFilterReseed;                   // RS-2 (false by default; acts only in the CA modes)
     pcfg.lostModeInflate = spec.lostModeInflate;     // LOST-1 (false by default)
     // --- S2-C --- --nlosRSource (operative by default, which is 0 and changes nothing)
     pcfg.nlosRSource = (spec.nlosRSource == "detector") ? 1 : (spec.nlosRSource == "none") ? 2 : 0;
@@ -18572,6 +18574,19 @@ RunArm(CaTblPolicyMode armMode,
             std::cout << "    ZG-1 benefitZeroGainCheapest (" << CaTblPolicyModeName(armMode) << "): escalations " << zgAll
                       << " (tag 0 " << policy.ZeroGainEscalations() << ")\n";
         }
+        if (spec.caFilterReseed)
+        {
+            uint64_t rsA = 0, rsB = 0, rsC = 0, rsD = 0;
+            for (const CaTblTagState& ts : tags)
+            {
+                rsA += ts.policy.ReseedAttempts();
+                rsB += ts.policy.ReseedAccepted();
+                rsC += ts.policy.ReseedAmbiguous();
+                rsD += ts.policy.Reseeds();
+            }
+            std::cout << "    RS-2 caFilterReseed (" << CaTblPolicyModeName(armMode) << "): attempts " << rsA << ", accepted " << rsB
+                      << ", ambiguous " << rsC << ", reseeds " << rsD << "\n";
+        }
         if (spec.twoPhaseFlatUntilLock)
         {
             uint64_t tpU = 0;
@@ -20252,6 +20267,16 @@ main(int argc, char* argv[])
                  "MIRROR-CATBL found ca_tbl_full's unreachable subjects held on active 868 MHz (about 19.5 mJ per cycle against "
                  "14-15.6 on 2.4 GHz) because the benefit rule's only 868 -> 2.4 trigger needs 3 ranges within the 2.4 GHz radius.",
                  spec.benefitZeroGainCheapest);
+    cmd.AddValue("caFilterReseed",
+                 "RS-2. False (default): off, byte-identical. True: ONLY the ca_tbl_full and ca_tbl_no_integrity arms (fixed_threshold and every "
+                 "other arm are untouched). On a cycle with >= 3 ranges from >= 3 distinct anchors, a weighted Gauss-Newton multilateration "
+                 "from the filter's estimate with the filter's own per-range variances; accepted only if its normalised residual is within "
+                 "chi^2 99 % for n-2 dof (n = 3: every range within 3 sigma) and a solve from the solution reflected across the line "
+                 "through the two anchors nearest the solution does not give a second sound solution more than 25 m away. If the fix "
+                 "disagrees with the filter (Mahalanobis^2 under P_filter + P_fix > 9.21), the position is set to the fix and the position "
+                 "covariance to P_fix (ekf5 only: the other states are kept, the cross terms zeroed, the window smoother cleared); this "
+                 "cycle's ranges are not applied again; 5 cycles refractory.",
+                 spec.caFilterReseed);
     cmd.AddValue("twoPhaseFlatUntilLock",
                  "TP-1. False (default): off, byte-identical. True: each ca_tbl_full / ca_tbl_no_integrity node keeps an uncertainty "
                  "flag U (true at the start; false when tr(P) <= 0.5 x fixedVarThresholdM2; true again when tr(P) > fixedVarThresholdM2). "

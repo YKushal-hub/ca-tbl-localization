@@ -126,6 +126,30 @@ Weak()
     return v;
 }
 
+// RS-2 --caFilterReseed fixtures
+static CaTblPolicy
+MakeRs2(bool flag, double x0, double y0, CaTblPolicyMode mode = CA_TBL_MODE_FULL)
+{
+    CaTblPolicyConfig cfg;
+    cfg.mode = mode;
+    cfg.imuFilterEkf5 = true;
+    cfg.caFilterReseed = flag;
+    CaTblPolicy p;
+    p.Configure(cfg);
+    p.Initialize(x0, y0, 5.0, 1.0);
+    return p;
+}
+static std::vector<CaTblRangeMeasurement>
+RangesFrom(const std::vector<std::pair<double, double>>& anchors, double px, double py, double bias = 0.0)
+{
+    std::vector<CaTblRangeMeasurement> v;
+    for (const auto& a : anchors)
+    {
+        v.push_back(R(a.first, a.second, std::hypot(px - a.first, py - a.second) + bias));
+    }
+    return v;
+}
+
 int
 main(int argc, char* argv[])
 {
@@ -274,6 +298,49 @@ main(int argc, char* argv[])
         CaTblPolicy q = MakeTp(true, 1000.0, CA_TBL_MODE_FIXED_THRESHOLD);
         q.Step(2.5, Weak(), 0, 3, 3, 7u);
         Check(q.TwoPhaseCycles() == 0, "TP-1: a FIXED_THRESHOLD node is unaffected by the flag");
+    }
+
+    // ---- RS-2 --caFilterReseed
+    std::cout << "\nRS-2 caFilterReseed\n";
+    const std::vector<std::pair<double, double>> four = {{100, 0}, {0, 100}, {-100, 0}, {0, -100}};
+    {
+        CaTblPolicy p = MakeRs2(true, 500.0, 500.0);
+        CaTblDecision d = p.Step(2.5, RangesFrom(four, 0.0, 0.0), 0, 3, 3, 7u);
+        Check(p.Reseeds() == 1 && std::hypot(d.estX, d.estY) < 15.0, "RS-2: wrong filter estimate + 4 good ranges: reseeds onto the fix");
+        CaTblDecision d2 = p.Step(2.5, RangesFrom(four, 0.0, 0.0), 0, 3, 3, 7u);
+        Check(p.Reseeds() == 1, "RS-2: refractory: no second reseed on the next cycle");
+    }
+    {
+        CaTblPolicy p = MakeRs2(true, 0.0, 0.0);
+        p.Step(2.5, RangesFrom(four, 0.0, 0.0), 0, 3, 3, 7u);
+        Check(p.Reseeds() == 0 && p.ReseedAttempts() == 1 && p.ReseedAccepted() == 1, "RS-2: correct estimate: sound fix, no disagreement, no reseed");
+    }
+    {
+        const std::vector<std::pair<double, double>> line = {{-200, 0}, {0, 0}, {200, 0}};
+        CaTblPolicy p = MakeRs2(true, 500.0, 500.0);
+        p.Step(2.5, RangesFrom(line, 50.0, 80.0), 0, 3, 3, 7u);
+        Check(p.Reseeds() == 0 && p.ReseedAmbiguous() == 1, "RS-2: collinear 3-anchor set (mirror root 160 m away): rejected as ambiguous");
+    }
+    {
+        CaTblPolicy p = MakeRs2(true, 500.0, 500.0);
+        auto m = RangesFrom(four, 0.0, 0.0);
+        m[0].rangeM += 300.0;
+        m[2].rangeM -= 60.0;
+        p.Step(2.5, m, 0, 3, 3, 7u);
+        Check(p.Reseeds() == 0 && p.ReseedAccepted() == 0, "RS-2: ranges that contradict each other (bad residual): rejected");
+    }
+    {
+        CaTblPolicy on = MakeRs2(false, 500.0, 500.0);
+        CaTblPolicy ref = MakeRs2(false, 500.0, 500.0);
+        CaTblDecision a = on.Step(2.5, RangesFrom(four, 0.0, 0.0), 0, 3, 3, 7u);
+        CaTblDecision b = ref.Step(2.5, RangesFrom(four, 0.0, 0.0), 0, 3, 3, 7u);
+        Check(on.ReseedAttempts() == 0 && a.estX == b.estX && a.estY == b.estY, "RS-2 flag off: no attempts, state as before");
+        CaTblPolicy ft = MakeRs2(true, 500.0, 500.0, CA_TBL_MODE_FIXED_THRESHOLD);
+        ft.Step(2.5, RangesFrom(four, 0.0, 0.0), 0, 3, 3, 7u);
+        Check(ft.ReseedAttempts() == 0 && ft.Reseeds() == 0, "RS-2: a FIXED_THRESHOLD node is untouched by the flag");
+        CaTblPolicy ni = MakeRs2(true, 500.0, 500.0, CA_TBL_MODE_NO_INTEGRITY);
+        ni.Step(2.5, RangesFrom(four, 0.0, 0.0), 0, 3, 3, 7u);
+        Check(ni.Reseeds() == 1, "RS-2: the ca_tbl_no_integrity arm reseeds too");
     }
     std::cout << "\n  " << g_pass << " passed, " << g_fail << " failed\n";
     return g_fail == 0 ? 0 : 1;

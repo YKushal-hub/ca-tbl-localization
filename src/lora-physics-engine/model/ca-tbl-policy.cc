@@ -1683,6 +1683,120 @@ CaTblPolicy::RawMultilaterationWeighted(const std::vector<CaTblRangeMeasurement>
     return true;
 }
 
+// RS-2 --caFilterReseed. Returns true when the position was reseeded (the caller then skips this cycle's filter update).
+bool
+CaTblPolicy::TryCaFilterReseed(const std::vector<CaTblRangeMeasurement>& meas, const std::vector<double>& varM2)
+{
+    if (m_rsRefractory > 0 || !m_config.imuFilterEkf5 || meas.size() != varM2.size())
+    {
+        return false;
+    }
+    // distinct anchors (same position within 5 cm = one anchor: the same anchor on two tiers, or co-located radios)
+    std::vector<std::pair<double, double>> anc;
+    for (const CaTblRangeMeasurement& m : meas)
+    {
+        bool dup = false;
+        for (const auto& a : anc)
+        {
+            dup = dup || (std::fabs(a.first - m.anchorX) < 0.05 && std::fabs(a.second - m.anchorY) < 0.05);
+        }
+        if (!dup)
+        {
+            anc.push_back({m.anchorX, m.anchorY});
+        }
+    }
+    if (anc.size() < 3)
+    {
+        return false;
+    }
+    ++m_rsAttempts;
+    const size_t n = meas.size();
+    // chi^2_{0.99}(k), Wilson-Hilferty (z_0.99 = 2.3263), as the acquireReinit guard does for 0.999
+    auto sound = [&](double x, double y) {
+        double rss = 0.0;
+        bool within3 = true;
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double e = meas[i].rangeM - std::hypot(x - meas[i].anchorX, y - meas[i].anchorY);
+            const double v = std::max(varM2[i], 1e-12);
+            rss += e * e / v;
+            within3 = within3 && (e * e <= 9.0 * v);
+        }
+        if (n == 3)
+        {
+            return within3;
+        }
+        const double k = static_cast<double>(n) - 2.0;
+        const double wh = 1.0 - 2.0 / (9.0 * k) + 2.3263 * std::sqrt(2.0 / (9.0 * k));
+        return std::isfinite(rss) && rss <= k * wh * wh * wh;
+    };
+    double fx = 0.0, fy = 0.0, rxx = 0.0, rxy = 0.0, ryy = 0.0;
+    if (!RawMultilaterationWeighted(meas, varM2, FltX(), FltY(), fx, fy, rxx, rxy, ryy) || !sound(fx, fy))
+    {
+        return false;
+    }
+    // mirror ambiguity: reflect across the line through the two anchors whose line passes closest to the solution, solve again
+    double bestD = std::numeric_limits<double>::infinity();
+    double lx = 0.0, ly = 0.0, ux = 0.0, uy = 0.0;
+    for (size_t i = 0; i < anc.size(); ++i)
+    {
+        for (size_t j = i + 1; j < anc.size(); ++j)
+        {
+            const double bx = anc[j].first - anc[i].first;
+            const double by = anc[j].second - anc[i].second;
+            const double bl = std::hypot(bx, by);
+            if (bl < 1.0)
+            {
+                continue;
+            }
+            const double dist = std::fabs((fx - anc[i].first) * by - (fy - anc[i].second) * bx) / bl;
+            if (dist < bestD)
+            {
+                bestD = dist;
+                lx = anc[i].first;
+                ly = anc[i].second;
+                ux = bx / bl;
+                uy = by / bl;
+            }
+        }
+    }
+    if (std::isfinite(bestD))
+    {
+        const double px = fx - lx;
+        const double py = fy - ly;
+        const double along = px * ux + py * uy;
+        const double rx = lx + 2.0 * along * ux - px; // reflection of (fx, fy)
+        const double ry = ly + 2.0 * along * uy - py;
+        double mx = 0.0, my = 0.0, mrxx = 0.0, mrxy = 0.0, mryy = 0.0;
+        if (RawMultilaterationWeighted(meas, varM2, rx, ry, mx, my, mrxx, mrxy, mryy) && sound(mx, my) &&
+            std::hypot(mx - fx, my - fy) > 25.0)
+        {
+            ++m_rsAmbiguous;
+            return false;
+        }
+    }
+    ++m_rsAccepted;
+    const double sxx = FltPxx() + rxx;
+    const double sxy = FltPxy() + rxy;
+    const double syy = FltPyy() + ryy;
+    const double det = sxx * syy - sxy * sxy;
+    if (!(det > 0.0) || !std::isfinite(det))
+    {
+        return false;
+    }
+    const double dx = fx - FltX();
+    const double dy = fy - FltY();
+    const double d2 = (syy * dx * dx - 2.0 * sxy * dx * dy + sxx * dy * dy) / det;
+    if (!(d2 > 9.21)) // chi^2_2(0.99)
+    {
+        return false;
+    }
+    m_ekf5.SetPositionCov(fx, fy, rxx, rxy, ryy); // position and its covariance; other states kept, cross terms zeroed, window cleared
+    m_rsRefractory = 5;
+    ++m_rsReseeds;
+    return true;
+}
+
 void
 CaTblPolicyConfig::ApplyV2Thresholds()
 {
@@ -2080,6 +2194,10 @@ CaTblPolicy::StepImpl(double dt,
         }
     }
     d.activeTier = m_tier;
+    if (m_config.caFilterReseed && m_rsRefractory > 0)
+    {
+        --m_rsRefractory; // RS-2: one cycle of the refractory period
+    }
     d.nextTier = m_tier;
     // NW-4: a static arm is single-band by definition and ignores a query's hook.
     const bool hybridMode = (m_config.mode == CA_TBL_MODE_FULL ||
@@ -2610,6 +2728,14 @@ CaTblPolicy::StepImpl(double dt,
             std::cout << "ACQREINIT x=" << bx << " y=" << by << " pv=" << pv << " n=" << meas.size()
                       << " res=" << bestRes << "\n";
         }
+    }
+
+    // RS-2 --caFilterReseed (CA modes only; FT is never touched). See TryCaFilterReseed. When it reseeds, this cycle's ranges are in
+    // the fix's covariance and are not applied again, exactly as for --acquireReinit above.
+    if (!acqReinitNow && m_config.caFilterReseed && !caseD && meas.size() >= 3 &&
+        (m_config.mode == CA_TBL_MODE_FULL || m_config.mode == CA_TBL_MODE_NO_INTEGRITY) && TryCaFilterReseed(meas, varM2))
+    {
+        acqReinitNow = true;
     }
 
     bool suspect = false;
