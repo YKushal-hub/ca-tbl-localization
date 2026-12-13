@@ -2929,7 +2929,28 @@ CaTblPolicy::StepImpl(double dt,
     // TII-1 --benefitLambda: the trigger becomes the predicted-benefit rule. Off (0) by default. The simulator
     // (--benefitArm) hands a non-zero lambda only to the arm(s) it selects: fixed_threshold by default, or
     // ca_tbl_full / ca_tbl_no_integrity, whose PCS trigger and PCS de-escalation the rule then replaces.
-    const bool benefitRule = m_config.benefitLambda > 0.0 &&
+    // TP-1 --twoPhaseFlatUntilLock: FIXED_THRESHOLD's own hysteresis, as a per-node flag U on the same quantity (trigVar)
+    // and the same two config thresholds FT uses. While U is true the CA mode takes FT's branch below (same escalation,
+    // same sustained-health demotion) and the driver keeps the 868 MHz floor slot; the benefit rule, ZG-1 and ReachSigma
+    // (all inside the benefitRule block) are not run.
+    bool flatPhase = false;
+    if (m_config.twoPhaseFlatUntilLock &&
+        (m_config.mode == CA_TBL_MODE_FULL || m_config.mode == CA_TBL_MODE_NO_INTEGRITY))
+    {
+        if (m_twoPhaseU && trigVar <= m_config.fixedVarThresholdM2 * 0.5)
+        {
+            m_twoPhaseU = false;
+            ++m_tpToFalse;
+        }
+        else if (!m_twoPhaseU && trigVar > m_config.fixedVarThresholdM2)
+        {
+            m_twoPhaseU = true;
+        }
+        flatPhase = m_twoPhaseU;
+        ++m_tpCycles;
+        m_tpUncertain += flatPhase ? 1 : 0;
+    }
+    const bool benefitRule = m_config.benefitLambda > 0.0 && !flatPhase &&
                              (m_config.mode == CA_TBL_MODE_FIXED_THRESHOLD || m_config.mode == CA_TBL_MODE_FULL ||
                               m_config.mode == CA_TBL_MODE_NO_INTEGRITY) &&
                              !oracle;
@@ -2979,7 +3000,7 @@ CaTblPolicy::StepImpl(double dt,
             wantEscalate = benefitPerJ(CA_TBL_TIER_UWB) > m_config.benefitLambda;
         }
     }
-    else if (m_config.mode == CA_TBL_MODE_FIXED_THRESHOLD)
+    else if (m_config.mode == CA_TBL_MODE_FIXED_THRESHOLD || flatPhase)
     {
         // The literature baseline: a flat variance threshold, no confidence
         // model, no integrity check, no geometry term.
@@ -3377,7 +3398,7 @@ CaTblPolicy::StepImpl(double dt,
         // blind path above, when it stops delivering.
         const bool healthy = benefitRule
                                  ? (m_tier == CA_TBL_TIER_UWB && benefitPerJ(m_tier) < 0.5 * m_config.benefitLambda)
-                             : (m_config.mode == CA_TBL_MODE_FIXED_THRESHOLD)
+                             : (m_config.mode == CA_TBL_MODE_FIXED_THRESHOLD || flatPhase)
                                  ? (trigVar < m_config.fixedVarThresholdM2 * 0.5)
                                  : (!suspect && pcs > m_config.pcsThresholdDown[m_tier]);
         if (healthy)

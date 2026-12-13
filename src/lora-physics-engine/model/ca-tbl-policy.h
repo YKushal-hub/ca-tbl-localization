@@ -612,6 +612,12 @@ struct CaTblPolicyConfig
     //! gain of 2.4 GHz and of UWB are both zero and its MEASURED mean per-cycle energy on 2.4 GHz is below that on 868 MHz
     //! (>= 10 cycles of each). See CaTblPolicy::Step. False (default): off, byte-identical.
     bool benefitZeroGainCheapest = false;
+    //! TP-1 --twoPhaseFlatUntilLock: a CA mode (FULL / NO_INTEGRITY) takes FIXED_THRESHOLD's own tier decision (escalate when
+    //! tr(P) > fixedVarThresholdM2, de-escalate after nDeescalate cycles of tr(P) < 0.5 fixedVarThresholdM2) and never skips the
+    //! 868 MHz floor slot, while the node's uncertainty flag U is true. U starts true, becomes false when tr(P) <= 0.5
+    //! fixedVarThresholdM2 and true again when tr(P) > fixedVarThresholdM2 (FT's own hysteresis band; no new constant).
+    //! While U is false CA's own rules run unchanged. False (default): off, byte-identical.
+    bool twoPhaseFlatUntilLock = false;
     //! RS-1 --benefitReachSigma: the 868 -> 2.4 GHz reach test and BenefitTierGain's 2.4 GHz candidate test use the radius
     //! t2PredictRadiusM + 2.45 * sigma_pos (sigma_pos = sqrt of the largest eigenvalue of the position covariance). False
     //! (default): the plain radius, byte-identical. UWB's reach radius is left alone.
@@ -1413,6 +1419,11 @@ class CaTblPolicy
         return m_config.t2PredictRadiusM + 2.45 * std::sqrt(std::max(0.0, lmax));
     }
     uint64_t ZeroGainEscalations() const { return m_zgEsc; }
+    /** TP-1: true while the node is in the flat (FT-identical) phase; the driver then never skips the 868 MHz floor slot. */
+    bool TwoPhaseFlat() const { return m_config.twoPhaseFlatUntilLock && m_twoPhaseU; }
+    uint64_t TwoPhaseUncertainCycles() const { return m_tpUncertain; }
+    uint64_t TwoPhaseCycles() const { return m_tpCycles; }
+    uint64_t TwoPhaseToFalse() const { return m_tpToFalse; }
     uint64_t GetEvidenceBlockedT2() const { return m_evidenceBlockedT2; }
     uint64_t GetDeescalationCount() const { return m_deescalations; }
     uint64_t GetSuspectCount() const { return m_suspects; }
@@ -1569,6 +1580,10 @@ class CaTblPolicy
     uint64_t m_zgN[3] = {0, 0, 0};
     double m_zgPrevTotal = -1.0;
     uint64_t m_zgEsc = 0;
+    bool m_twoPhaseU = true;       //!< TP-1: the node's uncertainty flag U
+    uint64_t m_tpUncertain = 0;    //!< TP-1: node-cycles decided with U true
+    uint64_t m_tpCycles = 0;       //!< TP-1: node-cycles decided
+    uint64_t m_tpToFalse = 0;      //!< TP-1: U -> false transitions
     uint64_t m_escalations;
     uint32_t m_consecutiveRejections;
     uint64_t m_reinitFallbackCount;

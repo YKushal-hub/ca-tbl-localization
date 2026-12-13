@@ -93,6 +93,39 @@ TwoNear()
     return {R(90.0, 0.0, 90.0), R(0.0, 90.0, 90.0), R(-400.0, 0.0, 400.0)};
 }
 
+// TP-1 --twoPhaseFlatUntilLock. mode FULL under the benefit rule; `ft` builds the FIXED_THRESHOLD comparator on the same inputs.
+static CaTblPolicy
+MakeTp(bool flag, double sigma, CaTblPolicyMode mode = CA_TBL_MODE_FULL)
+{
+    CaTblPolicyConfig cfg;
+    cfg.mode = mode;
+    cfg.benefitLambda = (mode == CA_TBL_MODE_FULL) ? 100.0 : 0.0; // the pilot hands lambda to the CA arm only
+    cfg.twoPhaseFlatUntilLock = flag;
+    cfg.fixedVarThresholdM2 = 400.0; // so that the process-noise floor of tr(P) (~70 m^2 here) is under the demotion threshold 200
+    CaTblPolicy p;
+    p.Configure(cfg);
+    p.Initialize(0.0, 0.0, sigma, 5.0);
+    return p;
+}
+
+// three anchors inside the 2.4 GHz radius: the benefit rule escalates (3 in reach); FT's variance trigger does not once P is small.
+static std::vector<CaTblRangeMeasurement>
+ThreeNear()
+{
+    return {R(90.0, 0.0, 90.0), R(0.0, 90.0, 90.0), R(-90.0, 0.0, 90.0)};
+}
+
+static std::vector<CaTblRangeMeasurement>
+Weak()
+{
+    auto v = Far();
+    for (auto& m : v)
+    {
+        m.sigmaM = 1.0e5;
+    }
+    return v;
+}
+
 int
 main(int argc, char* argv[])
 {
@@ -182,6 +215,65 @@ main(int argc, char* argv[])
         Check(d.escalated && p.GetActiveTier() == CA_TBL_TIER_2P4, "RS-2: sigma 1000 m, escalation count widened: escalates");
         Check(gOn == gOff, "RS-2: BenefitTierGain(2.4 GHz) at sigma 1000 m equals its flag-off value");
         Check(gRs1 != gOff, "RS-2 control: without EscOnly, RS-1 changes BenefitTierGain(2.4 GHz) (so the equality above is not vacuous)");
+    }
+
+    // ---- TP-1 --twoPhaseFlatUntilLock
+    std::cout << "\nTP-1 twoPhaseFlatUntilLock\n";
+    {
+        // large trace P (sigma 1000 m -> ~2e6 m^2), CA's own rule says stay (no range inside 156 m): phase 1 escalates like FT.
+        CaTblPolicy on = MakeTp(true, 1000.0);
+        CaTblPolicy off = MakeTp(false, 1000.0);
+        CaTblPolicy ft = MakeTp(false, 1000.0, CA_TBL_MODE_FIXED_THRESHOLD);
+        CaTblDecision dOn = on.Step(2.5, Weak(), 0, 3, 3, 7u);
+        CaTblDecision dOff = off.Step(2.5, Weak(), 0, 3, 3, 7u);
+        CaTblDecision dFt = ft.Step(2.5, Weak(), 0, 3, 3, 7u);
+        Check(!dOff.escalated && off.GetActiveTier() == CA_TBL_TIER_868, "TP-1 control: flag off, large P, own rule says stay: stays on 868");
+        Check(dFt.escalated && ft.GetActiveTier() == CA_TBL_TIER_2P4, "TP-1 control: FT escalates on the variance trigger");
+        Check(dOn.escalated && on.GetActiveTier() == ft.GetActiveTier(), "TP-1: flag on, large P: CA escalates exactly as FT does");
+        Check(on.TwoPhaseFlat() && !off.TwoPhaseFlat(), "TP-1: phase 1 reports flat (floor slot never skipped); off reports not");
+        Check(on.TwoPhaseCycles() == 1 && on.TwoPhaseUncertainCycles() == 1 && on.TwoPhaseToFalse() == 0, "TP-1: counters after one uncertain cycle");
+    }
+    {
+        // small trace P (sigma 2 m): U goes false on the first cycle; CA's own rule (3 anchors in reach) escalates, FT does not.
+        CaTblPolicy on = MakeTp(true, 2.0);
+        CaTblPolicy ft = MakeTp(false, 2.0, CA_TBL_MODE_FIXED_THRESHOLD);
+        CaTblDecision dOn = on.Step(2.5, ThreeNear(), 0, 3, 3, 7u);
+        CaTblDecision dFt = ft.Step(2.5, ThreeNear(), 0, 3, 3, 7u);
+        Check(!dFt.escalated, "TP-1 control: FT does not escalate at small P");
+        Check(dOn.escalated && !on.TwoPhaseFlat() && on.TwoPhaseToFalse() == 1, "TP-1: small P: U -> false, CA's own rule governs (escalates on 3 anchors in reach)");
+    }
+    {
+        // hysteresis: U true -> false at tr(P) <= 0.5 thr, stays false inside the band (0.5 thr, thr], true again above thr.
+        CaTblPolicyConfig cfg;
+        cfg.mode = CA_TBL_MODE_FULL;
+        cfg.benefitLambda = 100.0;
+        cfg.twoPhaseFlatUntilLock = true;
+        cfg.fixedVarThresholdM2 = 400.0;
+        CaTblPolicy p;
+        p.Configure(cfg);
+        p.Initialize(0.0, 0.0, 1000.0, 5.0);
+        p.Step(2.5, Weak(), 0, 3, 3, 7u);
+        Check(p.TwoPhaseFlat(), "TP-1 hysteresis: starts uncertain, a large-P cycle keeps U true");
+        for (int i = 0; i < 12; ++i)
+        {
+            p.Step(2.5, ThreeNear(), 0, 3, 3, 7u);
+        }
+        Check(!p.TwoPhaseFlat() && p.TwoPhaseToFalse() == 1, "TP-1 hysteresis: tr(P) collapses to <= 0.5 thr: U false, one transition");
+        // grow P again with uninformative ranges and long steps until the trigger exceeds thr
+        for (int i = 0; i < 40 && !p.TwoPhaseFlat(); ++i)
+        {
+            p.Step(60.0, Weak(), 0, 3, 3, 7u);
+        }
+        Check(p.TwoPhaseFlat(), "TP-1 hysteresis: tr(P) > thr again: U back to true");
+    }
+    {
+        // flag off, FIXED_THRESHOLD and other modes: no TP-1 state touched
+        CaTblPolicy p = MakeTp(false, 1000.0);
+        p.Step(2.5, Weak(), 0, 3, 3, 7u);
+        Check(p.TwoPhaseCycles() == 0 && !p.TwoPhaseFlat(), "TP-1 flag off: no counters, never flat");
+        CaTblPolicy q = MakeTp(true, 1000.0, CA_TBL_MODE_FIXED_THRESHOLD);
+        q.Step(2.5, Weak(), 0, 3, 3, 7u);
+        Check(q.TwoPhaseCycles() == 0, "TP-1: a FIXED_THRESHOLD node is unaffected by the flag");
     }
     std::cout << "\n  " << g_pass << " passed, " << g_fail << " failed\n";
     return g_fail == 0 ? 0 : 1;

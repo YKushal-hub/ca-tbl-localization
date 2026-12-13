@@ -7657,6 +7657,7 @@ struct SpecOptions
     double worldJitterM = 0.0;            //!< WJ-1: start-position jitter of every worker, uniform in +-J m, keyed on (seed, key, worker)
     uint32_t worldJitterKey = 0;          //!< WJ-1: the key
     bool benefitZeroGainCheapest = false; //!< ZG-1: under the benefit rule, escalate 868 -> 2.4 at zero gain when 2.4 is measured cheaper
+    bool twoPhaseFlatUntilLock = false;   //!< TP-1: a CA node takes FT's tier decision and keeps the 868 MHz floor slot until its tr(P) falls to FT's demotion threshold
     bool lostModeInflate = false;    //!< LOST-1: ekf5 re-opens P when >= 3 of the last 10 range NIS exceed chi^2_1(0.99)
     bool floorLog = false;           //!< --floorLog: write floorlog_<arm>_seed<N>.csv, one row per measured node per cycle (output only)
     bool nisLog = false;             //!< --nisLog: write nis_<arm>_seed<N>.csv, one row per tag-0 filter update (ekf5 only)
@@ -8347,6 +8348,7 @@ RunArm(CaTblPolicyMode armMode,
     pcfg.benefitReachSigmaEscOnly = spec.benefitReachSigmaEscOnly; // RS-2 (false by default)
     pcfg.benefitReachSigma = spec.benefitReachSigma; // RS-1 (false by default)
     pcfg.benefitZeroGainCheapest = spec.benefitZeroGainCheapest; // ZG-1 (false by default)
+    pcfg.twoPhaseFlatUntilLock = spec.twoPhaseFlatUntilLock;     // TP-1 (false by default)
     pcfg.lostModeInflate = spec.lostModeInflate;     // LOST-1 (false by default)
     // --- S2-C --- --nlosRSource (operative by default, which is 0 and changes nothing)
     pcfg.nlosRSource = (spec.nlosRSource == "detector") ? 1 : (spec.nlosRSource == "none") ? 2 : 0;
@@ -9632,6 +9634,10 @@ RunArm(CaTblPolicyMode armMode,
         if (!benefit868On)
         {
             return false;
+        }
+        if (pol.TwoPhaseFlat())
+        {
+            return false; // TP-1: phase 1 (U true) ranges the 868 MHz floor slot every cycle, like FT
         }
         if (spec.benefitSkipKeepLift && act.size() < 3)
         {
@@ -18566,6 +18572,21 @@ RunArm(CaTblPolicyMode armMode,
             std::cout << "    ZG-1 benefitZeroGainCheapest (" << CaTblPolicyModeName(armMode) << "): escalations " << zgAll
                       << " (tag 0 " << policy.ZeroGainEscalations() << ")\n";
         }
+        if (spec.twoPhaseFlatUntilLock)
+        {
+            uint64_t tpU = 0;
+            uint64_t tpN = 0;
+            uint64_t tpT = 0;
+            for (const CaTblTagState& ts : tags)
+            {
+                tpU += ts.policy.TwoPhaseUncertainCycles();
+                tpN += ts.policy.TwoPhaseCycles();
+                tpT += ts.policy.TwoPhaseToFalse();
+            }
+            std::cout << "    TP-1 twoPhaseFlatUntilLock (" << CaTblPolicyModeName(armMode) << "): node-cycles uncertain " << tpU
+                      << " of " << tpN << "; U->false transitions " << tpT << " (tag 0: " << policy.TwoPhaseUncertainCycles()
+                      << " of " << policy.TwoPhaseCycles() << ", " << policy.TwoPhaseToFalse() << ")\n";
+        }
         if (spec.relayNisInflate)
         {
             std::cout << "    B1 relayNisInflate (" << CaTblPolicyModeName(armMode) << "): tag-0 running NIS "
@@ -20231,6 +20252,13 @@ main(int argc, char* argv[])
                  "MIRROR-CATBL found ca_tbl_full's unreachable subjects held on active 868 MHz (about 19.5 mJ per cycle against "
                  "14-15.6 on 2.4 GHz) because the benefit rule's only 868 -> 2.4 trigger needs 3 ranges within the 2.4 GHz radius.",
                  spec.benefitZeroGainCheapest);
+    cmd.AddValue("twoPhaseFlatUntilLock",
+                 "TP-1. False (default): off, byte-identical. True: each ca_tbl_full / ca_tbl_no_integrity node keeps an uncertainty "
+                 "flag U (true at the start; false when tr(P) <= 0.5 x fixedVarThresholdM2; true again when tr(P) > fixedVarThresholdM2). "
+                 "While U is true the node takes fixed_threshold's own tier decision (same trigger, same sustained-health demotion) "
+                 "and never skips the 868 MHz floor slot; the benefit rule, ZG-1, ReachSigma, KeepLift and TII-1 are bypassed. While "
+                 "U is false CA's own rules run unchanged.",
+                 spec.twoPhaseFlatUntilLock);
     cmd.AddValue("lostModeInflate",
                  "LOST-1. False (default): off, byte-identical. True: every ekf5 filter counts, over its last 10 ungated "
                  "range updates, those with NIS > chi^2_1(0.99) = 6.635; at >= 3 it re-opens the position covariance to "
