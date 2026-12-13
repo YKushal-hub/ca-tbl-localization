@@ -145,9 +145,22 @@ RangesFrom(const std::vector<std::pair<double, double>>& anchors, double px, dou
     std::vector<CaTblRangeMeasurement> v;
     for (const auto& a : anchors)
     {
-        v.push_back(R(a.first, a.second, std::hypot(px - a.first, py - a.second) + bias));
+        CaTblRangeMeasurement m = R(a.first, a.second, std::hypot(px - a.first, py - a.second) + bias);
+        m.tier = CA_TBL_TIER_2P4; // RS-2 uses only 2.4 GHz / UWB ranges to static anchors: the defaults are such ranges
+        m.sourceKind = CA_TBL_SRC_SURVEYED_GATEWAY;
+        v.push_back(m);
     }
     return v;
+}
+// a range of another kind: 868 MHz RSSI (sigma 1000 m), a peer, or a finder
+static CaTblRangeMeasurement
+Other(double ax, double ay, double px, double py, uint8_t tier, uint8_t kind, double sigma)
+{
+    CaTblRangeMeasurement m = R(ax, ay, std::hypot(px - ax, py - ay));
+    m.tier = tier;
+    m.sourceKind = kind;
+    m.sigmaM = sigma;
+    return m;
 }
 
 int
@@ -341,6 +354,61 @@ main(int argc, char* argv[])
         CaTblPolicy ni = MakeRs2(true, 500.0, 500.0, CA_TBL_MODE_NO_INTEGRITY);
         ni.Step(2.5, RangesFrom(four, 0.0, 0.0), 0, 3, 3, 7u);
         Check(ni.Reseeds() == 1, "RS-2: the ca_tbl_no_integrity arm reseeds too");
+    }
+    // RS-2 corrected design: static ToF ranges only, >= 3 static sites (finders = one site), original trigger only.
+    {
+        // an 868-heavy set with only 2 static ToF sites: the 868 ranges would make 5 'distinct anchors', but the fix is not attempted
+        CaTblPolicy p = MakeRs2(true, 500.0, 500.0);
+        auto m = RangesFrom({{100, 0}, {0, 100}}, 0.0, 0.0);
+        m.push_back(Other(-100, 0, 0, 0, CA_TBL_TIER_868, CA_TBL_SRC_SURVEYED_GATEWAY, 1000.0));
+        m.push_back(Other(0, -100, 0, 0, CA_TBL_TIER_868, CA_TBL_SRC_SURVEYED_GATEWAY, 1000.0));
+        m.push_back(Other(200, 200, 0, 0, CA_TBL_TIER_868, CA_TBL_SRC_SURVEYED_GATEWAY, 1000.0));
+        p.Step(2.5, m, 0, 3, 3, 7u);
+        Check(p.ReseedAttempts() == 0 && p.Reseeds() == 0, "RS-2 corrected: 868-heavy set with only 2 static ToF sites: rejected, no attempt");
+    }
+    {
+        // 868 ranges are ignored when 3 ToF sites exist: the fix equals the ToF-only fix
+        CaTblPolicy p = MakeRs2(true, 500.0, 500.0);
+        auto m = RangesFrom({{100, 0}, {0, 100}, {-100, 0}, {0, -100}}, 0.0, 0.0);
+        m[3] = Other(0, -100, 30.0, 40.0, CA_TBL_TIER_868, CA_TBL_SRC_SURVEYED_GATEWAY, 1000.0); // a wrong 868 range replaces the 4th ToF range
+        p.Step(2.5, m, 0, 3, 3, 7u);
+        Check(p.ReseedAttempts() == 1 && p.Reseeds() == 1, "RS-2 corrected: 3 static ToF sites + a wrong 868 range: reseeds on the ToF fix");
+    }
+    {
+        // peer ToF ranges (estimated positions) do not count as sites
+        CaTblPolicy p = MakeRs2(true, 500.0, 500.0);
+        auto m = RangesFrom({{100, 0}, {0, 100}}, 0.0, 0.0);
+        m.push_back(Other(-100, 0, 0, 0, CA_TBL_TIER_2P4, CA_TBL_SRC_PEER, 5.0));
+        m.push_back(Other(0, -100, 0, 0, CA_TBL_TIER_2P4, CA_TBL_SRC_RELAY, 5.0));
+        p.Step(2.5, m, 0, 3, 3, 7u);
+        Check(p.ReseedAttempts() == 0 && p.Reseeds() == 0, "RS-2 corrected: peer and relayed ToF ranges are not static sites: rejected");
+    }
+    {
+        // two finders at nearly the same place are one site: 1 gateway + 2 finders = 2 sites
+        CaTblPolicy p = MakeRs2(true, 500.0, 500.0);
+        auto m = RangesFrom({{100, 0}}, 0.0, 0.0);
+        m.push_back(Other(-100, 50, 0, 0, CA_TBL_TIER_2P4, CA_TBL_SRC_FINDER, 5.0));
+        m.push_back(Other(-102.5, 51, 0, 0, CA_TBL_TIER_2P4, CA_TBL_SRC_FINDER, 5.0));
+        m.push_back(RangesFrom({{0, 100}}, 0.0, 0.0)[0]);
+        p.Step(2.5, m, 0, 3, 3, 7u);
+        Check(p.ReseedAttempts() == 1, "RS-2 corrected: gateway + gateway + two finders = 3 sites: attempted");
+        CaTblPolicy q = MakeRs2(true, 500.0, 500.0);
+        auto m2 = RangesFrom({{100, 0}}, 0.0, 0.0);
+        m2.push_back(Other(-100, 50, 0, 0, CA_TBL_TIER_2P4, CA_TBL_SRC_FINDER, 5.0));
+        m2.push_back(Other(-102.5, 51, 0, 0, CA_TBL_TIER_2P4, CA_TBL_SRC_FINDER, 5.0));
+        q.Step(2.5, m2, 0, 3, 3, 7u);
+        Check(q.ReseedAttempts() == 0, "RS-2 corrected: gateway + two finders = 2 sites (finders count once): rejected");
+    }
+    {
+        // original trigger: only the first >= 3-range cycle after a cycle with fewer than 3 ranges
+        CaTblPolicy p = MakeRs2(true, 0.0, 0.0);
+        p.Step(2.5, RangesFrom(four, 0.0, 0.0), 0, 3, 3, 7u); // first Step: counts as out of a coast; correct filter, accepted, no reseed
+        Check(p.ReseedAttempts() == 1, "RS-2 trigger: first Step is an attempt");
+        p.Step(2.5, RangesFrom(four, 0.0, 0.0), 0, 3, 3, 7u); // previous cycle had 4 ranges: no attempt
+        Check(p.ReseedAttempts() == 1, "RS-2 trigger: a >= 3-range cycle after a >= 3-range cycle is not an attempt");
+        p.Step(2.5, RangesFrom({{100, 0}}, 0.0, 0.0), 0, 3, 3, 7u); // a coast cycle
+        p.Step(2.5, RangesFrom(four, 0.0, 0.0), 0, 3, 3, 7u);
+        Check(p.ReseedAttempts() == 2, "RS-2 trigger: the first >= 3-range cycle after a coast is an attempt");
     }
     std::cout << "\n  " << g_pass << " passed, " << g_fail << " failed\n";
     return g_fail == 0 ? 0 : 1;

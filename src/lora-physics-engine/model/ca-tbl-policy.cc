@@ -1685,16 +1685,39 @@ CaTblPolicy::RawMultilaterationWeighted(const std::vector<CaTblRangeMeasurement>
 
 // RS-2 --caFilterReseed. Returns true when the position was reseeded (the caller then skips this cycle's filter update).
 bool
-CaTblPolicy::TryCaFilterReseed(const std::vector<CaTblRangeMeasurement>& meas, const std::vector<double>& varM2)
+CaTblPolicy::TryCaFilterReseed(const std::vector<CaTblRangeMeasurement>& allMeas, const std::vector<double>& allVarM2)
 {
-    if (m_rsRefractory > 0 || !m_config.imuFilterEkf5 || meas.size() != varM2.size())
+    if (m_rsRefractory > 0 || !m_config.imuFilterEkf5 || allMeas.size() != allVarM2.size())
     {
         return false;
     }
-    // distinct anchors (same position within 5 cm = one anchor: the same anchor on two tiers, or co-located radios)
+    // The fix uses only 2.4 GHz / UWB ToF ranges (tier 1, 2) to STATIC anchors (surveyed gateways, finders). 868 MHz RSSI ranges
+    // (sigma ~ 1e3 m), relayed and peer ranges (estimated anchor positions) are excluded: they let a fix with fewer than 3 ToF sites
+    // pass the soundness gate. Sites: gateways by position (within 5 cm = one), all finders together = one site (501/502 are co-located).
+    std::vector<CaTblRangeMeasurement> meas;
+    std::vector<double> varM2;
     std::vector<std::pair<double, double>> anc;
-    for (const CaTblRangeMeasurement& m : meas)
+    bool finderSeen = false;
+    for (size_t i = 0; i < allMeas.size(); ++i)
     {
+        const CaTblRangeMeasurement& m = allMeas[i];
+        const bool tof = (m.tier == CA_TBL_TIER_2P4 || m.tier == CA_TBL_TIER_UWB);
+        const bool staticAnchor = (m.sourceKind == CA_TBL_SRC_SURVEYED_GATEWAY || m.sourceKind == CA_TBL_SRC_FINDER);
+        if (!tof || !staticAnchor)
+        {
+            continue;
+        }
+        meas.push_back(m);
+        varM2.push_back(allVarM2[i]);
+        if (m.sourceKind == CA_TBL_SRC_FINDER)
+        {
+            if (!finderSeen)
+            {
+                finderSeen = true;
+                anc.push_back({m.anchorX, m.anchorY});
+            }
+            continue;
+        }
         bool dup = false;
         for (const auto& a : anc)
         {
@@ -1705,7 +1728,7 @@ CaTblPolicy::TryCaFilterReseed(const std::vector<CaTblRangeMeasurement>& meas, c
             anc.push_back({m.anchorX, m.anchorY});
         }
     }
-    if (anc.size() < 3)
+    if (anc.size() < 3 || meas.size() < 3)
     {
         return false;
     }
@@ -2198,6 +2221,9 @@ CaTblPolicy::StepImpl(double dt,
     {
         --m_rsRefractory; // RS-2: one cycle of the refractory period
     }
+    // RS-2: "out of a coast" = the previous Step had fewer than 3 ranges (also true at the first Step).
+    const bool rsAfterCoast = m_rsPrevN < 3;
+    m_rsPrevN = measIn.size();
     d.nextTier = m_tier;
     // NW-4: a static arm is single-band by definition and ignores a query's hook.
     const bool hybridMode = (m_config.mode == CA_TBL_MODE_FULL ||
@@ -2732,7 +2758,7 @@ CaTblPolicy::StepImpl(double dt,
 
     // RS-2 --caFilterReseed (CA modes only; FT is never touched). See TryCaFilterReseed. When it reseeds, this cycle's ranges are in
     // the fix's covariance and are not applied again, exactly as for --acquireReinit above.
-    if (!acqReinitNow && m_config.caFilterReseed && !caseD && meas.size() >= 3 &&
+    if (!acqReinitNow && m_config.caFilterReseed && !caseD && meas.size() >= 3 && rsAfterCoast &&
         (m_config.mode == CA_TBL_MODE_FULL || m_config.mode == CA_TBL_MODE_NO_INTEGRITY) && TryCaFilterReseed(meas, varM2))
     {
         acqReinitNow = true;

@@ -1596,6 +1596,7 @@ class CaTblPolicy
     uint64_t m_rsAccepted = 0;  //!< RS-2: a sound (residual-passing, unambiguous) fix
     uint64_t m_rsAmbiguous = 0; //!< RS-2: rejected as mirror-ambiguous
     uint64_t m_rsReseeds = 0;   //!< RS-2
+    size_t m_rsPrevN = 0; //!< RS-2: number of ranges at the previous Step (coast detection)
     int32_t m_rsRefractory = 0; //!< RS-2: cycles left before another reseed is allowed
     bool m_twoPhaseU = true;       //!< TP-1: the node's uncertainty flag U
     uint64_t m_tpUncertain = 0;    //!< TP-1: node-cycles decided with U true
