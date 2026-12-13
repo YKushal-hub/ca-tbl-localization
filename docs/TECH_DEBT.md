@@ -123,6 +123,7 @@ status was checked against the code, or against the preset's setting list
 | S.3 dead NLOS parameters | RECORDED (2026-12-10) | `buildingPenetrationDb`, `floorLossDbPerFloor`, `defaultNumberOfFloors` parsed, read by no engine code |
 | S.4 `test-features-physical-validation.cc` | CLOSED (2026-12-10): retired | never compiled in recorded history; deleted, not ported |
 | S.5 nothing ran the suite | CLOSED (2026-12-10): gate G193 | needs `--enable-tests`; without it G193 is ERROR, not silent |
+| S.6 PLL slips on fade depth | RECORDED (2026-12-11) | `fadingLossDb > 18` slips with p 0.6 at any SNR (TEST 41, run 157: 55.8 dB SNR); an SNR-based rule is an engine change (CAMPAIGN) |
 
 **What "finished" means here.** Every row is CLOSED, PRESET, RECORDED, or a DECISION with its
 question stated. Open engineering is N.3. RESEARCH and CAMPAIGN rows
@@ -5036,4 +5037,26 @@ failed 2/50). One assertion that was already there fails 2/50: TEST 57's soft-th
 1000 draws, at runs 3 and 39 (0.550 and 0.553). It is left as it is, because it is not stale. Binomial noise about a PDR of 0.5 would put that window 3.2 standard
 errors out on each side, about 0.2 % failures, not 4 %. So either the PDR at threshold is not centred on 0.5 or the
 draws are not independent. The cause is not established (RESEARCH). A run that is not the default can turn G193 red.
+
+**Seeds, 2026-12-11: resolved.** A serial sweep over RngRun 1..200 found five seed-fragile assertions. Each cause was
+measured, and each fix is in the test, not the engine:
+- **TEST 57** (9/200): the draws were not independent. Position uncertainty (Sub.21, on by default) puts its range bias
+  into the link budget (`rangeErrorNoLinkLeak` false), and the probe's one draw set the threshold for all trials:
+  expected-PDR SD 0.017 across seeds, residual exactly binomial. Fixed in `75489137d`.
+- **TEST 50** (8/200): the same leak. At zero true range a ~5 m GPS error adds 20-35 dB, so total loss ran 32-67 dB
+  and rx power fell under the -40 dBm AGC trigger. Sub.21 pinned off in the test.
+- **TEST 11b** (1/200) and **TEST 65** (1/200): estimator noise; the windows were 3.3 and 3 standard errors. Pooled
+  over six independent links at the same distances.
+- **TEST 41** (1/200): see S.6. The test now runs the clean channel its message describes.
+Parallel sweeps (`xargs -P`) give failures that do not reproduce serially; sweep this suite serially.
+
+### S.6 A deep fade slips the PLL whatever the SNR — RECORDED (suspected engine defect)
+
+`PllSubmodule::ProcessPllLoop` (`lora-pll-submodule.cc:44`) declares a cycle slip with probability 0.6 whenever
+`fadingLossDb > 18`, and a slip forces the phase error to pi and unlocks the loop. The rule reads the fade depth,
+not the post-fade SNR, so a strong link loses lock in a fade it would track: TEST 41 at RngRun 157 lost lock on a
+20.2 dB Rayleigh fade at 55.8 dB SNR. A slip should depend on the SNR (or the loop's phase-error variance at that
+SNR), not on a fixed fade depth. Changing it is an engine change and moves every result in which PLL lock
+reaches a decision (CAMPAIGN). Whether any campaign's decisions read `pllLocked` (they run ULTRA_FAST) was not
+checked.
 

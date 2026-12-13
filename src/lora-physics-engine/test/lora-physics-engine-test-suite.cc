@@ -254,29 +254,35 @@ void LoRaPhysicsEngineTest::DoRun()
 
         ShadowingSubmodule shadowing(params, shadowSampler);
         Vector rx(0, 0, 15.0);
-        std::vector<double> values;
+        // Mean of the lag-one estimate over 6 independent links (tx ids 10000..10005), each moved 1500 x 20 m. One link gave
+        // SE sqrt((1 - rho^2) / 1500) = 0.024, so the +-0.08 window was 3.3 SE and failed at RngRun 142 of 1..200 (0.282,
+        // 2026-12-11 sweep). Six links: SE 0.0098, the window 8 SE. Same distances and steps, so the same physics.
         const uint32_t count = 1500;
-        values.reserve(count);
-        // Stale since fdc0e7977 (it failed there too, lag-one -0.01): each step used a new tx node id
-        // (10000 + i), i.e. a new link, and links are independent draws (see TEST 11). One link moved 20 m per
-        // step is the AR(1) the Gudmundson recursion in lora-shadowing-submodule.cc implements.
-        for (uint32_t i = 0; i < count; ++i) {
-            Vector tx(100.0 + 20.0 * i, 0.0, 1.5);
-            LinkPhysicsState state;
-            state.isNLOS = false;
-            values.push_back(shadowing.GetShadowingDb(state, 10000, 100, tx, rx, Seconds(0)));
+        const uint32_t links = 6;
+        double lagOneCorrelation = 0.0;
+        for (uint32_t k = 0; k < links; ++k) {
+            std::vector<double> values;
+            values.reserve(count);
+            // Stale since fdc0e7977 (it failed there too, lag-one -0.01): each step used a new tx node id
+            // (10000 + i), i.e. a new link, and links are independent draws (see TEST 11). One link moved 20 m per
+            // step is the AR(1) the Gudmundson recursion in lora-shadowing-submodule.cc implements.
+            for (uint32_t i = 0; i < count; ++i) {
+                Vector tx(100.0 + 20.0 * i, 0.0, 1.5);
+                LinkPhysicsState state;
+                state.isNLOS = false;
+                values.push_back(shadowing.GetShadowingDb(state, 10000 + k, 100, tx, rx, Seconds(0)));
+            }
+            double mean = std::accumulate(values.begin(), values.end(), 0.0) / values.size();
+            double covariance = 0.0;
+            double variance = 0.0;
+            for (uint32_t i = 1; i < values.size(); ++i) {
+                covariance += (values[i - 1] - mean) * (values[i] - mean);
+            }
+            for (double v : values) {
+                variance += (v - mean) * (v - mean);
+            }
+            lagOneCorrelation += (covariance / variance) / links;
         }
-
-        double mean = std::accumulate(values.begin(), values.end(), 0.0) / values.size();
-        double covariance = 0.0;
-        double variance = 0.0;
-        for (uint32_t i = 1; i < values.size(); ++i) {
-            covariance += (values[i - 1] - mean) * (values[i] - mean);
-        }
-        for (double v : values) {
-            variance += (v - mean) * (v - mean);
-        }
-        double lagOneCorrelation = covariance / variance;
         NS_TEST_ASSERT_MSG_EQ_TOL(lagOneCorrelation, std::exp(-1.0), 0.08, "Gudmundson lag-one autocorrelation does not match exp(-20m/20m)");
     }
 
@@ -840,8 +846,13 @@ void LoRaPhysicsEngineTest::DoRun()
     // TEST 41: PLL Phase Lock and Carrier Tracking
     // ----------------------------------------------------
     {
-        LoRaPhysicsConfig cfg = LoRaPhysicsConfig::ForScenario(ENV_URBAN_DENSE, WEATHER_CLEAR_DRY, FADING_RAYLEIGH, VEG_NONE, MOB_STATIC, false);
+        // Was FADING_RAYLEIGH, against this test's own intent ("lock on clean strong preamble"). The PLL submodule
+        // declares a cycle slip with probability 0.6 on any fade deeper than 18 dB, whatever the SNR
+        // (lora-pll-submodule.cc:44), so at RngRun 157 of 1..200 a 20.2 dB fade at 55.8 dB SNR lost lock. That
+        // rule is recorded as a suspected engine defect (TECH_DEBT S.6); this check is the clean-channel lock.
+        LoRaPhysicsConfig cfg = LoRaPhysicsConfig::ForScenario(ENV_URBAN_DENSE, WEATHER_CLEAR_DRY, FADING_NONE, VEG_NONE, MOB_STATIC, false);
         cfg.fidelityMode = FIDELITY_SDR_GRADE_REALISM;
+        cfg.fading.enabled = false;
         cfg.nlos.enabled = false; // clean outdoor PLL lock check; NLOS isolation is covered separately
         cfg.pll.enabled = true;
         cfg.pll.loopBandwidthHz = 200.0;
@@ -979,6 +990,11 @@ void LoRaPhysicsEngineTest::DoRun()
         LoRaPhysicsConfig cfg = LoRaPhysicsConfig::ForScenario(ENV_SUBURBAN, WEATHER_CLEAR_DRY, FADING_NONE, VEG_NONE, MOB_STATIC, false);
         cfg.fidelityMode = FIDELITY_SDR_GRADE_REALISM;
         cfg.radioFrontend.enabled = true;
+        // Position uncertainty (Sub.21, on by default) adds 10 n log10(estRange / max(1, trueRange)) to the loss, and at
+        // zero true range a ~5 m GPS error is 20-35 dB: total loss ran 32-67 dB across seeds, and at 8 of RngRun
+        // 1..200 rx power fell below the -40 dBm AGC trigger (e.g. run 69: -46.0 dBm, recovery 0). This test is about
+        // AGC hysteresis after a strong burst, not GPS error, so the submodule is off here (as in TEST 57).
+        cfg.nodePositionUncertainty.enabled = false;
         LoRaPhysicsEngine eng;
         eng.Initialize(cfg);
         Vector tx(0,0,25.0), rx(0,0,25.0); // Exact same location, zero path loss
@@ -1120,6 +1136,13 @@ void LoRaPhysicsEngineTest::DoRun()
         probeCfg.receiver.softThresholdEnabled = false;
         probeCfg.receiver.linkHysteresisMarginDb = 0.0;
         probeCfg.propagation.pathLossExponent = DistributionParam::Fixed(3.5);
+        // Position uncertainty (Sub.21) is on by default (horizontal error Normal(5, 2) m), and its range bias
+        // enters the link budget as propagationLossBiasDb (rangeErrorNoLinkLeak defaults to false): +-0.025 dB
+        // per call at this 962 m link. The probe's one draw sets the threshold for every trial, so one offset
+        // shared by all 1000 trials spread the expected PDR with SD 0.017 across seeds. With binomial noise
+        // (SD 0.016) that failed the (0.45, 0.55) window at 9 of RngRun 1..200 (2026-12-11 sweep). This test is
+        // about the logistic, not GPS error, so the submodule is off here.
+        probeCfg.nodePositionUncertainty.enabled = false;
 
         Vector tx(0, 0, 1.5);
         Vector rx(962, 0, 30.0);
@@ -1136,17 +1159,22 @@ void LoRaPhysicsEngineTest::DoRun()
         LoRaPhysicsEngine engine;
         engine.Initialize(cfg);
         int successes = 0;
-        const int count = 1000;
+        // 4000 trials: the binomial SE at p = 0.5 is 0.0079, so (0.465, 0.535) is +-4.4 SE (~1e-5 false failures
+        // per seed), and it still rejects a 0.1 dB mis-centring (expected PDR 0.429).
+        const int count = 4000;
+        double maxRxDeviationDb = 0.0;
         for (int i = 0; i < count; ++i) {
             PhysicsResult res = engine.ProcessTransmission(9100 + i, 1, tx, rx, 14.0, 7, 125000.0, 0, Seconds(i * 0.01));
+            maxRxDeviationDb = std::max(maxRxDeviationDb, std::abs(res.rxPowerDbm - baseline.rxPowerDbm));
             if (res.packetReceived) {
                 successes++;
             }
         }
 
         double pdr = (double)successes / count;
-        NS_TEST_ASSERT_MSG_GT(pdr, 0.45, "Soft receiver threshold produced below-expected PDR at exact threshold");
-        NS_TEST_ASSERT_MSG_LT(pdr, 0.55, "Soft receiver threshold produced above-expected PDR at exact threshold");
+        NS_TEST_ASSERT_MSG_LT(maxRxDeviationDb, 1e-9, "Probe link rx power varies between calls; the threshold is not at the trials' rx power");
+        NS_TEST_ASSERT_MSG_GT(pdr, 0.465, "Soft receiver threshold produced below-expected PDR at exact threshold");
+        NS_TEST_ASSERT_MSG_LT(pdr, 0.535, "Soft receiver threshold produced above-expected PDR at exact threshold");
     }
 
     // ----------------------------------------------------
@@ -1362,29 +1390,35 @@ void LoRaPhysicsEngineTest::DoRun()
         LoRaPhysicsEngine engine;
         engine.Initialize(cfg);
 
-        std::vector<double> values;
-        const uint32_t count = 800;
-        values.reserve(count);
         Vector rx(0.0, 0.0, 30.0);
-        // Stale since fdc0e7977 (it failed there too, lag-one 0.05): each step used a new tx node id
-        // (610000 + i), i.e. a new link, and the engine's shadowing is per (tx, rx) link (see TEST 11). One
-        // link moved 20 m per step is what the Gudmundson recursion correlates.
-        for (uint32_t i = 0; i < count; ++i) {
-            Vector tx(100.0 + 20.0 * i, 0.0, 1.5);
-            PhysicsResult res = engine.ProcessTransmission(610000, 77, tx, rx, 14.0, 9, 125000.0, 0, Seconds(0.0));
-            values.push_back(res.shadowingDb);
+        // Mean of the lag-one estimate over 6 independent links (tx ids 610000..610005), each moved 800 x 20 m. One link gave
+        // SE 0.033, so the +-0.10 window was 3 SE and failed at RngRun 141 of 1..200 (0.245, 2026-12-11 sweep). Six
+        // links: SE 0.0134, the window 7.5 SE. Same distances and steps, so the same physics.
+        const uint32_t count = 800;
+        const uint32_t links = 6;
+        double lagOneCorrelation = 0.0;
+        for (uint32_t k = 0; k < links; ++k) {
+            std::vector<double> values;
+            values.reserve(count);
+            // Stale since fdc0e7977 (it failed there too, lag-one 0.05): each step used a new tx node id
+            // (610000 + i), i.e. a new link, and the engine's shadowing is per (tx, rx) link (see TEST 11). One
+            // link moved 20 m per step is what the Gudmundson recursion correlates.
+            for (uint32_t i = 0; i < count; ++i) {
+                Vector tx(100.0 + 20.0 * i, 0.0, 1.5);
+                PhysicsResult res = engine.ProcessTransmission(610000 + k, 77, tx, rx, 14.0, 9, 125000.0, 0, Seconds(0.0));
+                values.push_back(res.shadowingDb);
+            }
+            double mean = std::accumulate(values.begin(), values.end(), 0.0) / values.size();
+            double covariance = 0.0;
+            double variance = 0.0;
+            for (uint32_t i = 1; i < values.size(); ++i) {
+                covariance += (values[i - 1] - mean) * (values[i] - mean);
+            }
+            for (double v : values) {
+                variance += (v - mean) * (v - mean);
+            }
+            lagOneCorrelation += (covariance / variance) / links;
         }
-
-        double mean = std::accumulate(values.begin(), values.end(), 0.0) / values.size();
-        double covariance = 0.0;
-        double variance = 0.0;
-        for (uint32_t i = 1; i < values.size(); ++i) {
-            covariance += (values[i - 1] - mean) * (values[i] - mean);
-        }
-        for (double v : values) {
-            variance += (v - mean) * (v - mean);
-        }
-        double lagOneCorrelation = covariance / variance;
         NS_TEST_ASSERT_MSG_EQ_TOL(lagOneCorrelation, std::exp(-1.0), 0.10, "Maximum fidelity shadowing no longer follows Gudmundson exp(-d/dcorr)");
     }
 }

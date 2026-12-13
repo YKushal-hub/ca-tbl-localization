@@ -7,13 +7,20 @@ by a history rewrite, a partial clone, or a sidecar written by a build that was 
 committed.
 
 The 2026-09-01 attribution rewrite moved 30 commits, and 1283 sidecars cite six SHAs
-that no longer exist in history. They resolve through SHA_MAP.md instead. This gate
+that no longer exist in history. They resolve through SHA_MAP.md instead. Later
+re-parentings keep their own tables beside it, as docs/SHA_MAP_*.md (2026-11-22:
+docs/SHA_MAP_COLLAPSE_ONMAIN.md, the collapse branch's 33 commits), and those count too. This gate
 asserts that every sidecar SHA lands in one of those two places, so a third route --
 a SHA that exists in neither -- is caught rather than discovered.
 
 Exit 0 if every SHA resolves, 1 otherwise.
 """
 import glob, os, re, subprocess, sys
+
+# Every table that maps an old SHA to its rewritten twin. Reading SHA_MAP.md alone passed only while the
+# pre-rewrite branch still existed locally (git log --all found the old commits); once it was deleted, 2520
+# sidecars from seven November campaigns stopped resolving, and a fresh clone fails the same way (2026-12-10).
+MAP_GLOBS = ("SHA_MAP.md", "docs/SHA_MAP_*.md")
 
 
 def history_shas():
@@ -22,13 +29,15 @@ def history_shas():
     return {s[:7] for s in out} | set(out)
 
 
-def map_shas(path="SHA_MAP.md"):
-    """Old SHAs recorded in the map. Both columns count as resolvable."""
-    if not os.path.exists(path):
-        return set(), False
-    s = open(path, errors="replace").read()
-    found = set(m.group(1) for m in re.finditer(r"`([0-9a-f]{7,40})`", s))
-    return {x[:7] for x in found} | found, True
+def map_shas(globs=MAP_GLOBS):
+    """Old SHAs recorded in any map. Both columns count as resolvable.
+    The second value is whether SHA_MAP.md itself exists (its absence is reported)."""
+    found = set()
+    for g in globs:
+        for path in sorted(glob.glob(g)):
+            s = open(path, errors="replace").read()
+            found |= set(m.group(1) for m in re.finditer(r"`([0-9a-f]{7,40})`", s))
+    return {x[:7] for x in found} | found, os.path.exists("SHA_MAP.md")
 
 
 def main():
@@ -57,7 +66,7 @@ def main():
     tot = sum(counts.values())
     print("  sidecars examined: %d" % tot)
     print("    resolve in history      : %d" % counts["history"])
-    print("    resolve via SHA_MAP.md  : %d" % counts["sha_map"])
+    print("    resolve via a SHA map   : %d" % counts["sha_map"])
     print("    UNRESOLVED anywhere     : %d" % counts["UNRESOLVED"])
     for sha, files in list(unresolved.items())[:10]:
         print("      %s  cited by %d sidecar(s), e.g. %s" % (sha, len(files), files[0]))
