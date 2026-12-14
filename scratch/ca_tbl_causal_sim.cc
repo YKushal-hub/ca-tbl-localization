@@ -2324,6 +2324,31 @@ static bool g_rngKeyed = false;
 static bool g_rngKeyedProbeExtraTx = false;
 // --shadowFloorVeto: log-only (never acts). Per node-cycle, how many ranges the 868 MHz floor and the active tier delivered.
 static bool g_shadowFloorVeto = false;
+// --shadowFinderContact: log-only (never acts). Per subject-cycle, the geometry to the finders and gateways and what the
+// ranging poll did with the finders. Counters are per node and per tier; they are read only by the writer below.
+static bool g_shadowFinderContact = false;
+enum S7Idx
+{
+    S7_POLL = 0, // rangeS(tier) was entered
+    S7_DEAD,     // returned at once: battery dead
+    S7_DUTY,     // returned at once: shared 868 duty skip
+    S7_STILL,    // returned at once: still-worker slow cycle
+    S7_KEEPF,    // finders in the poll set (heard on the mesh)
+    S7_KEEPG,    // gateways in the poll set
+    S7_BLK,      // finder reply blocked (DD 60)
+    S7_NOTRCV,   // finder exchange made, no usable range returned
+    S7_NOENT,    // finder replied, subject held no position entry, range dropped
+    S7_DELF,     // finder ranges delivered to the filter
+    S7_DELG,     // gateway ranges delivered to the filter
+    S7_DELFNLOS, // of the delivered finder ranges, how many tagged NLOS
+    S7_N
+};
+struct S7Cyc
+{
+    uint32_t v[S7_N][3];
+    uint32_t preempt;
+};
+static std::map<uint32_t, S7Cyc> g_s7;
 // TECH_DEBT M.2 (report/PREREG_UWB_NLOS.md). --uwbNlosModel, a file-scope global for the
 // same reason as the one above: written once after cmd.Parse(), read by the macro.
 static UwbNlosModel g_uwbNlosModel = UWB_NLOS_LEGACY;
@@ -9538,6 +9563,69 @@ RunArm(CaTblPolicyMode armMode,
                   << '\n';
     };
 
+    // --shadowFinderContact writer. Geometry is the TRUE positions the ranging poll itself uses (anchorPosById and the
+    // subject's sb.pos). Reach: dep.nominalRangeM (868 3000 m, 2.4 GHz 900 m, UWB 30 m); not a reception gate.
+    std::ofstream s7Log;
+    if (g_shadowFinderContact)
+    {
+        std::ostringstream o7;
+        o7 << traceDir << "/shadowfinder_" << CaTblPolicyModeName(armMode) << "_seed" << seed << ".csv";
+        s7Log.open(o7.str().c_str());
+        s7Log << "t,node,nearFinderM,nearFinderId,nF868,nF2p4,nFUwb,nearGwM,activeTier,preempt,errM,hadFix,traceSigma";
+        const char* tn[3] = {"868", "2p4", "uwb"};
+        const char* fl[S7_N] = {"poll",  "dead",  "duty",  "still", "keepF", "keepG",
+                                "blk",   "notRcv", "noEnt", "delF",  "delG",  "delFNlos"};
+        for (int q = 0; q < S7_N; ++q)
+        {
+            for (int k = 0; k < 3; ++k)
+            {
+                s7Log << ',' << fl[q] << '_' << tn[k];
+            }
+        }
+        s7Log << '\n';
+    }
+    auto s7Write = [&](uint32_t nid, double tt, const Vector& p, CaTblTier actT, double errM, bool hadFix,
+                       double tsig) {
+        double nf = 1e18, ng = 1e18;
+        uint32_t nid1 = 0, n0 = 0, n1 = 0, n2 = 0;
+        for (uint32_t fid : finderIds)
+        {
+            const auto it = anchorPosById.find(static_cast<uint16_t>(fid));
+            if (it == anchorPosById.end())
+            {
+                continue;
+            }
+            const double d = std::hypot(it->second.x - p.x, it->second.y - p.y);
+            if (d < nf)
+            {
+                nf = d;
+                nid1 = fid;
+            }
+            n0 += (d <= dep.nominalRangeM[CA_TBL_TIER_868]) ? 1u : 0u;
+            n1 += (d <= dep.nominalRangeM[CA_TBL_TIER_2P4]) ? 1u : 0u;
+            n2 += (d <= dep.nominalRangeM[CA_TBL_TIER_UWB]) ? 1u : 0u;
+        }
+        for (const auto& kv : anchorPosById)
+        {
+            if (kv.first >= 101 && kv.first < 501)
+            {
+                ng = std::min(ng, std::hypot(kv.second.x - p.x, kv.second.y - p.y));
+            }
+        }
+        const S7Cyc& c = g_s7[nid];
+        s7Log << std::fixed << std::setprecision(3) << tt << ',' << nid << ',' << nf << ',' << nid1 << ',' << n0 << ','
+              << n1 << ',' << n2 << ',' << ng << ',' << static_cast<int>(actT) << ',' << c.preempt << ',' << errM << ','
+              << (hadFix ? 1 : 0) << ',' << std::setprecision(4) << tsig;
+        for (int q = 0; q < S7_N; ++q)
+        {
+            for (int k = 0; k < 3; ++k)
+            {
+                s7Log << ',' << c.v[q][k];
+            }
+        }
+        s7Log << '\n';
+    };
+
     std::ofstream trace;
     if (writeTrace)
     {
@@ -12829,6 +12917,10 @@ RunArm(CaTblPolicyMode armMode,
                 SubjectExtra& ex = subj->extra[pi];
                 const CaTblTier act = sb.policy.GetActiveTier();
                 subjCycleTier[pt] = static_cast<int>(act); // NW-2
+                if (g_shadowFinderContact)
+                {
+                    g_s7[sb.nodeId] = S7Cyc(); // value-initialised: all zero (log-only)
+                }
                 if (ex.tdoa)
                 {
                     ex.tdoa->BeginCycle(); // row 55: stamps belong to this cycle's exchange
@@ -12867,16 +12959,34 @@ RunArm(CaTblPolicyMode armMode,
                 auto rangeS = [&](CaTblTier tier) {
                     std::vector<CaTblRangeMeasurement> out;
                     size_t droppedS = 0; // N.21: finder replies whose position the subject lacks
+                    S7Cyc* s7 = g_shadowFinderContact ? &g_s7[sb.nodeId] : nullptr;
+                    const int s7t = static_cast<int>(tier);
+                    if (s7)
+                    {
+                        ++s7->v[S7_POLL][s7t];
+                    }
                     if (spec.subjectBatteryDeplete && sb.batteryDead)
                     {
+                        if (s7)
+                        {
+                            ++s7->v[S7_DEAD][s7t];
+                        }
                         return out; // N.3: a radio with no power makes no exchange, as tag 0's
                     }
                     if (tier == CA_TBL_TIER_868 && SharedDutySkip(sb.energy, atSec)) // DD 56
                     {
+                        if (s7)
+                        {
+                            ++s7->v[S7_DUTY][s7t];
+                        }
                         return out;
                     }
                     if (tier == CA_TBL_TIER_868 && stillQuietS) // DD 50, staggered by worker (the run's cycle count)
                     {
+                        if (s7)
+                        {
+                            ++s7->v[S7_STILL][s7t];
+                        }
                         ++g_stillSkipped;
                         sb.policy.SetQuietCycle(true); // DD 50
                         return out;
@@ -12936,6 +13046,13 @@ RunArm(CaTblPolicyMode armMode,
                     {
                         addressedActive = keep.size();
                     }
+                    if (s7)
+                    {
+                        for (size_t k = 0; k < keep.size(); ++k)
+                        {
+                            ++s7->v[keep[k].id >= 501 ? S7_KEEPF : S7_KEEPG][s7t];
+                        }
+                    }
                     if (keep.empty())
                     {
                         return out;
@@ -12946,6 +13063,10 @@ RunArm(CaTblPolicyMode armMode,
                         const uint16_t aid = keep[a].id;
                         if (FinderReplyBlocked(aid, tier, t)) // DD 60: the searcher may not answer
                         {
+                            if (s7 && aid >= 501)
+                            {
+                                ++s7->v[S7_BLK][s7t];
+                            }
                             continue;
                         }
                         const Vector& ap = anchorPosById.find(aid)->second;
@@ -13038,6 +13159,10 @@ RunArm(CaTblPolicyMode armMode,
                                 }
                             }
                         }
+                        if (s7 && aid >= 501 && !(rcv && std::isfinite(range) && range > 0.0))
+                        {
+                            ++s7->v[S7_NOTRCV][s7t];
+                        }
                         if (rcv && std::isfinite(range) && range > 0.0)
                         {
                             if (ex.wit)
@@ -13081,6 +13206,10 @@ RunArm(CaTblPolicyMode armMode,
                                 {
                                     ++pseudoNoEntry;
                                     dropS = true;
+                                    if (s7)
+                                    {
+                                        ++s7->v[S7_NOENT][s7t];
+                                    }
                                     *pseudoS << std::fixed << std::setprecision(4) << t << ','
                                              << sb.nodeId << ',' << aid << ",dropped,,,,,,,," << ap.x
                                              << ',' << ap.y << ",,,," << sigma << ",\n";
@@ -13314,6 +13443,27 @@ RunArm(CaTblPolicyMode armMode,
                                t, atS, atSec); // DC-3: no anchor range this cycle
                 }
                 shadowRow(sb.nodeId, t, act, floorLogRanged, floorM, actM, otherS.size(), sb.energy);
+                if (g_shadowFinderContact)
+                {
+                    S7Cyc& c7 = g_s7[sb.nodeId];
+                    c7.preempt = preempt ? 1u : 0u;
+                    for (const auto* vv : {&actM, &floorM, &otherS})
+                    {
+                        for (const auto& m7 : *vv)
+                        {
+                            const int k7 = std::min<int>(2, m7.tier);
+                            if (m7.anchorId >= 501)
+                            {
+                                ++c7.v[S7_DELF][k7];
+                                c7.v[S7_DELFNLOS][k7] += m7.nlos ? 1u : 0u;
+                            }
+                            else
+                            {
+                                ++c7.v[S7_DELG][k7];
+                            }
+                        }
+                    }
+                }
                 const bool actSolved = actM.size() >= 3;
                 const bool usedFloorS = !actSolved && floorM.size() >= 3;
                 // N.14, as tag 0's: short active set plus floor, fused (labelled active).
@@ -13958,6 +14108,10 @@ RunArm(CaTblPolicyMode armMode,
                 if (spec.subjDeadPollVeto > 0 && ds.hadFix)
                 {
                     ex.dv.NoteFix(); // DV-1 afterFix: the same hadFix the trace row carries
+                }
+                if (g_shadowFinderContact)
+                {
+                    s7Write(sb.nodeId, t, sb.pos, ds.activeTier, errS, ds.hadFix, ds.traceSigma);
                 }
                 *ex.trace << std::fixed << std::setprecision(4) << t << ',' << sb.nodeId << ','
                           << CaTblTierName(ds.activeTier) << ',' << CaTblTierName(ds.nextTier)
@@ -19328,6 +19482,7 @@ main(int argc, char* argv[])
     bool rngKeyedArg = false;
     bool rngKeyedProbeExtraTxArg = false;
     bool shadowFloorVetoArg = false;
+    bool shadowFinderContactArg = false;
     bool intraCycleHandshakeDeferArg = false;
     uint32_t nTagsArg = 1;
     bool relayedRangingArg = false;
@@ -21202,6 +21357,12 @@ main(int argc, char* argv[])
                  "floor-first veto predicate (floor delivered no static-anchor range, active tier >= 2.4 GHz) held. "
                  "Changes no decision, draw or other output.",
                  shadowFloorVetoArg);
+    cmd.AddValue("shadowFinderContact",
+                 "Log-only. Writes shadowfinder_<arm>_seed<N>.csv: per subject-cycle, the distance to the nearest finder "
+                 "and gateway, the finder counts within each tier's nominal reach, and per tier the polls made, finders "
+                 "heard/blocked/unanswered/dropped and the finder and gateway ranges delivered. Changes no decision, "
+                 "draw or other output.",
+                 shadowFinderContactArg);
     cmd.AddValue("rngKeyedProbeExtraTx",
                  "Gate G138 only: one extra 868 MHz engine evaluation on an unused link at arm start, "
                  "the perturbation the keyed draws must absorb. Never part of a measured configuration.",
@@ -23135,6 +23296,7 @@ main(int argc, char* argv[])
     g_rngKeyed = rngKeyedArg;
     g_rngKeyedProbeExtraTx = rngKeyedProbeExtraTxArg;
     g_shadowFloorVeto = shadowFloorVetoArg;
+    g_shadowFinderContact = shadowFinderContactArg;
 
     // SY-2. --radioBasis is resolved here, before any energy account exists. The default
     // prints nothing, so no output moves with it.
