@@ -1131,17 +1131,19 @@ class CaTblEkf
 class CaTblDeadPollVeto
 {
   public:
-    explicit CaTblDeadPollVeto(uint32_t n = 0, uint32_t probeEvery = 4)
+    explicit CaTblDeadPollVeto(uint32_t n = 0, uint32_t probeEvery = 4, bool afterFix = false)
         : m_n(n),
-          m_probeEvery(probeEvery)
+          m_probeEvery(probeEvery),
+          m_afterFix(afterFix)
     {
     }
 
     //! True: skip the active-tier poll this cycle. False: poll (a probe is counted when the poll is a probe).
     bool Decide(CaTblTier act)
     {
-        if (m_n == 0 || act == CA_TBL_TIER_868)
+        if (m_n == 0 || act == CA_TBL_TIER_868 || (m_afterFix && !m_fixed))
         {
+            // afterFix: until the node has had its first fix every poll happens, and nothing is counted.
             Reset(act);
             return false;
         }
@@ -1178,6 +1180,8 @@ class CaTblDeadPollVeto
     }
     //! The result of an 868 MHz floor poll that was made: its count of static-anchor ranges.
     void NoteFloor(size_t staticRanges) { m_floorZero = (staticRanges == 0); }
+    //! The node had a fix this cycle (the trace's hadFix = 1): the first one lifts the afterFix hold.
+    void NoteFix() { m_fixed = true; }
     uint64_t Vetoes() const { return m_vetoes; }
     uint64_t Probes() const { return m_probes; }
 
@@ -1190,6 +1194,8 @@ class CaTblDeadPollVeto
     }
     uint32_t m_n;
     uint32_t m_probeEvery;
+    bool m_afterFix;
+    bool m_fixed = false;
     CaTblTier m_tier = CA_TBL_TIER_868;
     uint32_t m_dead = 0;      //!< consecutive polls on m_tier with zero static-anchor ranges
     bool m_floorZero = false; //!< the last floor poll delivered zero static-anchor ranges

@@ -7675,6 +7675,8 @@ struct SpecOptions
     double twoPhaseLockLevelM2 = 0.0;     //!< TP-2: U goes false at tr(P) <= this (0 = 0.5 x the FT threshold)
     double twoPhaseReentryM2 = 0.0;       //!< TP-2: U goes true at tr(P) > this (0 = the FT threshold)
     uint32_t twoPhaseExitDwell = 1;       //!< TP-2: ... but only after this many consecutive counted cycles at or below the lock level
+    bool subjDeadPollVetoAfterFix = false; //!< DV-1: the veto may act only after the subject's first fix (hadFix = 1)
+    uint32_t subjDeadPollVetoProbeEvery = 4; //!< DV-1: probe on every M-th eligible cycle
     uint32_t subjDeadPollVeto = 0;        //!< DV-1: a CA subject skips its 2.4 GHz / UWB poll after this many dead polls and a silent floor (0 = off)
     bool twoPhaseFlatUntilLock = false;   //!< TP-1: a CA node takes FT's tier decision and keeps the 868 MHz floor slot until its tr(P) falls to FT's demotion threshold
     bool lostModeInflate = false;    //!< LOST-1: ekf5 re-opens P when >= 3 of the last 10 range NIS exceed chi^2_1(0.99)
@@ -11008,7 +11010,7 @@ RunArm(CaTblPolicyMode armMode,
                 sb.beaconToaS[ti] = beaconToaS[ti];
             }
             SubjectExtra ex;
-            ex.dv = CaTblDeadPollVeto(spec.subjDeadPollVeto); // DV-1 (n = 0: inert)
+            ex.dv = CaTblDeadPollVeto(spec.subjDeadPollVeto, spec.subjDeadPollVetoProbeEvery, spec.subjDeadPollVetoAfterFix); // DV-1 (n = 0: inert)
             std::ostringstream sfn;
             sfn << traceDir << "/subjtrace_" << CaTblPolicyModeName(armMode) << "_seed" << seed
                 << "_subj" << sb.nodeId << ".csv";
@@ -13952,6 +13954,10 @@ RunArm(CaTblPolicyMode armMode,
                     floorLogOut << std::fixed << std::setprecision(4) << t << ',' << sb.nodeId << ',' << CaTblTierName(ds.activeTier)
                                 << ',' << st << ',' << actM.size() << ',' << floorM.size() << ','
                                 << floorLogDistinct(actM, floorM) << ',' << (ds.hadFix ? 1 : 0) << '\n';
+                }
+                if (spec.subjDeadPollVeto > 0 && ds.hadFix)
+                {
+                    ex.dv.NoteFix(); // DV-1 afterFix: the same hadFix the trace row carries
                 }
                 *ex.trace << std::fixed << std::setprecision(4) << t << ',' << sb.nodeId << ','
                           << CaTblTierName(ds.activeTier) << ',' << CaTblTierName(ds.nextTier)
@@ -20399,6 +20405,13 @@ main(int argc, char* argv[])
                  "own counter counts: those that reach the tier decision, not the coast cycles) with tr(P) <= the lock level; a "
                  "counted cycle above it resets the run.",
                  spec.twoPhaseExitDwell);
+    cmd.AddValue("subjDeadPollVetoAfterFix",
+                 "DV-1. False (default): the veto may act from the first cycle. True: only after the subject has had its first fix "
+                 "in this run (the trace's hadFix = 1 at least once); before that every poll happens.",
+                 spec.subjDeadPollVetoAfterFix);
+    cmd.AddValue("subjDeadPollVetoProbeEvery",
+                 "DV-1. Probe (poll anyway) on every M-th eligible cycle; default 4. 0 never probes.",
+                 spec.subjDeadPollVetoProbeEvery);
     cmd.AddValue("subjDeadPollVeto",
                  "DV-1. 0 (default): off, byte-identical. N > 0, ca_tbl_full / ca_tbl_no_integrity subjects only (never tag 0): a "
                  "subject skips its 2.4 GHz / UWB poll when its previous N polls on the active tier delivered no static-anchor "

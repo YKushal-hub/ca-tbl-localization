@@ -484,6 +484,43 @@ main(int argc, char* argv[])
         Check(!v.Decide(CA_TBL_TIER_868), "DV-1: the 868 MHz tier is never vetoed");
         Check(!v.Decide(CA_TBL_TIER_UWB), "DV-1: a tier change resets the history (polls)");
     }
+    {
+        // afterFix hold and probe period M
+        CaTblDeadPollVeto h(2, 4, true);
+        h.NotePoll(CA_TBL_TIER_2P4, 0);
+        h.NotePoll(CA_TBL_TIER_2P4, 0);
+        h.NoteFloor(0);
+        Check(!h.Decide(CA_TBL_TIER_2P4) && !h.Decide(CA_TBL_TIER_2P4) && h.Vetoes() == 0, "DV-1 afterFix: no fix yet: every poll happens");
+        h.NoteFix();
+        h.NotePoll(CA_TBL_TIER_2P4, 0);
+        h.NotePoll(CA_TBL_TIER_2P4, 0);
+        Check(h.Decide(CA_TBL_TIER_2P4) && h.Vetoes() == 1, "DV-1 afterFix: after the first fix the veto acts");
+        CaTblDeadPollVeto d(2, 4, false);
+        d.Decide(CA_TBL_TIER_2P4); // sets the tier
+        d.NotePoll(CA_TBL_TIER_2P4, 0);
+        d.NotePoll(CA_TBL_TIER_2P4, 0);
+        d.NoteFloor(0);
+        Check(d.Decide(CA_TBL_TIER_2P4), "DV-1 afterFix off: the veto acts with no fix");
+        CaTblDeadPollVeto m2(2, 2, false);
+        m2.Decide(CA_TBL_TIER_2P4);
+        m2.NotePoll(CA_TBL_TIER_2P4, 0);
+        m2.NotePoll(CA_TBL_TIER_2P4, 0);
+        m2.NoteFloor(0);
+        Check(m2.Decide(CA_TBL_TIER_2P4) && !m2.Decide(CA_TBL_TIER_2P4) && m2.Decide(CA_TBL_TIER_2P4) && !m2.Decide(CA_TBL_TIER_2P4) &&
+                  m2.Vetoes() == 2 && m2.Probes() == 2,
+              "DV-1 M = 2: veto, probe, veto, probe");
+        CaTblDeadPollVeto m0(2, 0, false);
+        m0.Decide(CA_TBL_TIER_2P4);
+        m0.NotePoll(CA_TBL_TIER_2P4, 0);
+        m0.NotePoll(CA_TBL_TIER_2P4, 0);
+        m0.NoteFloor(0);
+        bool allVeto = true;
+        for (int i = 0; i < 9; ++i)
+        {
+            allVeto = allVeto && m0.Decide(CA_TBL_TIER_2P4);
+        }
+        Check(allVeto && m0.Probes() == 0, "DV-1 M = 0: never probes");
+    }
     std::cout << "\n  " << g_pass << " passed, " << g_fail << " failed\n";
     return g_fail == 0 ? 0 : 1;
 }
