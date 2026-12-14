@@ -2310,6 +2310,8 @@ static bool g_rngKeyed = false;
 // --rngKeyedProbeExtraTx: gate G138's perturbation -- one extra 868 MHz engine evaluation on a
 // link no node uses, at arm start. Test hook only; never part of a measured configuration.
 static bool g_rngKeyedProbeExtraTx = false;
+// --shadowFloorVeto: log-only (never acts). Per node-cycle, how many ranges the 868 MHz floor and the active tier delivered.
+static bool g_shadowFloorVeto = false;
 // TECH_DEBT M.2 (report/PREREG_UWB_NLOS.md). --uwbNlosModel, a file-scope global for the
 // same reason as the one above: written once after cmd.Parse(), read by the macro.
 static UwbNlosModel g_uwbNlosModel = UWB_NLOS_LEGACY;
@@ -9464,6 +9466,57 @@ RunArm(CaTblPolicyMode armMode,
     // NOT the mechanism and the fault is per-link cached state inside the engines.
     // If they differ, the extra consumer is between here and there.
 
+    // --shadowFloorVeto: a log-only record per node-cycle (tag 0 and every subject). Reads values the cycle already
+    // holds; draws nothing, bills nothing, changes no state that any decision or other output reads.
+    std::ofstream shadowLog;
+    std::map<uint32_t, std::vector<double>> shadowPrevJ; // per node: cumulative per-tier J at its previous row
+    if (g_shadowFloorVeto)
+    {
+        std::ostringstream sfv;
+        sfv << traceDir << "/shadowveto_" << CaTblPolicyModeName(armMode) << "_seed" << seed << ".csv";
+        shadowLog.open(sfv.str().c_str());
+        shadowLog << "nodeId,t,activeTier,floorRan,floorStatic,floorAll,activeStatic,activeAll,otherLoraAll,"
+                     "predicate,dJ868,dJ2p4,dJUwb\n";
+    }
+    auto shadowRow = [&](uint32_t nid, double tt, CaTblTier actT, bool floorRan,
+                         const std::vector<CaTblRangeMeasurement>& fl, const std::vector<CaTblRangeMeasurement>& ac,
+                         size_t otherN, const CaTblEnergyModel& en) {
+        if (!g_shadowFloorVeto)
+        {
+            return;
+        }
+        auto nStatic = [](const std::vector<CaTblRangeMeasurement>& v) {
+            size_t n = 0;
+            for (const auto& m : v)
+            {
+                n += (m.sourceKind == CA_TBL_SRC_SURVEYED_GATEWAY) ? 1u : 0u;
+            }
+            return n;
+        };
+        // When the active tier IS the floor tier the floor set is the active set and nothing could be vetoed.
+        const bool floorIsActive = (actT == CA_TBL_TIER_868);
+        const size_t fS = floorIsActive ? nStatic(ac) : nStatic(fl);
+        const size_t fA = floorIsActive ? ac.size() : fl.size();
+        const bool ran = floorIsActive ? true : floorRan;
+        const bool pred = ran && !floorIsActive && fS == 0;
+        std::vector<double>& pj = shadowPrevJ[nid];
+        if (pj.empty())
+        {
+            pj.assign(3, 0.0);
+        }
+        double d[3];
+        for (int k = 0; k < 3; ++k)
+        {
+            const double c = en.GetTierJ(static_cast<CaTblTier>(k));
+            d[k] = c - pj[static_cast<size_t>(k)];
+            pj[static_cast<size_t>(k)] = c;
+        }
+        shadowLog << nid << ',' << std::fixed << std::setprecision(3) << tt << ',' << static_cast<int>(actT) << ','
+                  << (ran ? 1 : 0) << ',' << fS << ',' << fA << ',' << nStatic(ac) << ',' << ac.size() << ','
+                  << otherN << ',' << (pred ? 1 : 0) << ',' << std::setprecision(9) << d[0] << ',' << d[1] << ',' << d[2]
+                  << '\n';
+    };
+
     std::ofstream trace;
     if (writeTrace)
     {
@@ -13222,6 +13275,7 @@ RunArm(CaTblPolicyMode armMode,
                     caseCPeers(pt, sb.pos, sb.energy, peerMacs[pi][static_cast<size_t>(act)], act,
                                t, atS, atSec); // DC-3: no anchor range this cycle
                 }
+                shadowRow(sb.nodeId, t, act, floorLogRanged, floorM, actM, otherS.size(), sb.energy);
                 const bool actSolved = actM.size() >= 3;
                 const bool usedFloorS = !actSolved && floorM.size() >= 3;
                 // N.14, as tag 0's: short active set plus floor, fused (labelled active).
@@ -14908,6 +14962,7 @@ RunArm(CaTblPolicyMode armMode,
             ++dualCycles;
             dualRanges += activeMeas.size() + floorMeas.size() + otherLoraMeas.size();
         }
+        shadowRow(nodeId, t, active, floorRanged, floorMeas, activeMeas, otherLoraMeas.size(), energy);
         if (floorRanged) // TII-1: remember where 868 MHz reached this node
         {
             cache868(kBenefitTag0Key, floorMeas);
@@ -19218,6 +19273,7 @@ main(int argc, char* argv[])
     bool foliageDepthClampArg = false;
     bool rngKeyedArg = false;
     bool rngKeyedProbeExtraTxArg = false;
+    bool shadowFloorVetoArg = false;
     bool intraCycleHandshakeDeferArg = false;
     uint32_t nTagsArg = 1;
     bool relayedRangingArg = false;
@@ -21062,6 +21118,12 @@ main(int argc, char* argv[])
                  "object draws from its own stream. A different realisation from the default, not a "
                  "different distribution.",
                  rngKeyedArg);
+    cmd.AddValue("shadowFloorVeto",
+                 "Log-only. Writes shadowveto_<arm>_seed<N>.csv: per node-cycle, the ranges the 868 MHz floor and the "
+                 "active tier delivered (static gateways and all), the energy of the cycle by tier, and whether the "
+                 "floor-first veto predicate (floor delivered no static-anchor range, active tier >= 2.4 GHz) held. "
+                 "Changes no decision, draw or other output.",
+                 shadowFloorVetoArg);
     cmd.AddValue("rngKeyedProbeExtraTx",
                  "Gate G138 only: one extra 868 MHz engine evaluation on an unused link at arm start, "
                  "the perturbation the keyed draws must absorb. Never part of a measured configuration.",
@@ -22994,6 +23056,7 @@ main(int argc, char* argv[])
     RadioFrontendSubmodule::SetAgcPerReceiver(g_agcPerReceiverArg); // B6
     g_rngKeyed = rngKeyedArg;
     g_rngKeyedProbeExtraTx = rngKeyedProbeExtraTxArg;
+    g_shadowFloorVeto = shadowFloorVetoArg;
 
     // SY-2. --radioBasis is resolved here, before any energy account exists. The default
     // prints nothing, so no output moves with it.
