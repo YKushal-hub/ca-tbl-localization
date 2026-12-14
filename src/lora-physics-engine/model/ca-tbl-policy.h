@@ -618,6 +618,14 @@ struct CaTblPolicyConfig
     //! fixedVarThresholdM2 and true again when tr(P) > fixedVarThresholdM2 (FT's own hysteresis band; no new constant).
     //! While U is false CA's own rules run unchanged. False (default): off, byte-identical.
     bool twoPhaseFlatUntilLock = false;
+    //! TP-2 --twoPhaseLockLevelM2 / --twoPhaseReentryM2 / --twoPhaseExitDwell: the thresholds and dwell of TP-1's flag U. Level L
+    //! (0 = the default 0.5 fixedVarThresholdM2): U goes false only after `twoPhaseExitDwell` consecutive COUNTED cycles (the cycles
+    //! TP-1's own counter counts: those that reach the tier decision, i.e. not the coast cycles) with tr(P) <= L; a counted cycle
+    //! with tr(P) > L resets the run. Re-entry R (0 = the default fixedVarThresholdM2): U goes true again at tr(P) > R.
+    //! Defaults (0, 0, 1) are exactly TP-1: byte-identical.
+    double twoPhaseLockLevelM2 = 0.0;
+    double twoPhaseReentryM2 = 0.0;
+    uint32_t twoPhaseExitDwell = 1;
     //! RS-2 --caFilterReseed: only the CA modes (FULL, NO_INTEGRITY); FIXED_THRESHOLD never. On a cycle with >= 3 ranges from
     //! >= 3 distinct anchors, a weighted multilateration from this cycle's ranges alone (the filter's own per-range variances)
     //! is accepted if its normalised residual passes chi^2_{0.99}(n-2) (n = 3: every range within 3 sigma) and is not mirror-
@@ -1113,6 +1121,84 @@ class CaTblEkf
 };
 
 /**
+ * \brief DV-1 --subjDeadPollVeto: the history rule that decides whether a subject skips its 2.4 GHz / UWB poll this cycle.
+ *
+ * Skip when the previous `n` polls on the CURRENT active tier each delivered zero static-anchor ranges AND the last 868 MHz floor
+ * poll delivered zero static-anchor ranges. Every vetoed-eligible cycle is counted; the 4th, 8th, ... eligible cycle is polled anyway
+ * (a probe) so that the history refreshes. All inputs are from previous cycles. n = 0: never vetoes. A tier change resets the history;
+ * the 868 MHz tier is never vetoed. Pure bookkeeping, no randomness.
+ */
+class CaTblDeadPollVeto
+{
+  public:
+    explicit CaTblDeadPollVeto(uint32_t n = 0, uint32_t probeEvery = 4)
+        : m_n(n),
+          m_probeEvery(probeEvery)
+    {
+    }
+
+    //! True: skip the active-tier poll this cycle. False: poll (a probe is counted when the poll is a probe).
+    bool Decide(CaTblTier act)
+    {
+        if (m_n == 0 || act == CA_TBL_TIER_868)
+        {
+            Reset(act);
+            return false;
+        }
+        if (act != m_tier)
+        {
+            Reset(act);
+        }
+        if (m_dead < m_n || !m_floorZero)
+        {
+            m_run = 0;
+            return false;
+        }
+        ++m_run;
+        if (m_probeEvery > 0 && m_run % m_probeEvery == 0)
+        {
+            ++m_probes;
+            return false;
+        }
+        ++m_vetoes;
+        return true;
+    }
+    //! The result of an active-tier poll that was made (not for a vetoed cycle): its count of static-anchor ranges.
+    void NotePoll(CaTblTier act, size_t staticRanges)
+    {
+        if (act == CA_TBL_TIER_868)
+        {
+            return;
+        }
+        m_dead = (staticRanges == 0) ? m_dead + 1 : 0;
+        if (staticRanges > 0)
+        {
+            m_run = 0;
+        }
+    }
+    //! The result of an 868 MHz floor poll that was made: its count of static-anchor ranges.
+    void NoteFloor(size_t staticRanges) { m_floorZero = (staticRanges == 0); }
+    uint64_t Vetoes() const { return m_vetoes; }
+    uint64_t Probes() const { return m_probes; }
+
+  private:
+    void Reset(CaTblTier act)
+    {
+        m_tier = act;
+        m_dead = 0;
+        m_run = 0;
+    }
+    uint32_t m_n;
+    uint32_t m_probeEvery;
+    CaTblTier m_tier = CA_TBL_TIER_868;
+    uint32_t m_dead = 0;      //!< consecutive polls on m_tier with zero static-anchor ranges
+    bool m_floorZero = false; //!< the last floor poll delivered zero static-anchor ranges
+    uint32_t m_run = 0;       //!< consecutive eligible cycles (for the probe)
+    uint64_t m_vetoes = 0;
+    uint64_t m_probes = 0;
+};
+
+/**
  * \brief Tier-selection policy: filter, confidence score, integrity gate, FSM.
  */
 class CaTblPolicy
@@ -1599,6 +1685,7 @@ class CaTblPolicy
     size_t m_rsPrevN = 0; //!< RS-2: number of ranges at the previous Step (coast detection)
     int32_t m_rsRefractory = 0; //!< RS-2: cycles left before another reseed is allowed
     bool m_twoPhaseU = true;       //!< TP-1: the node's uncertainty flag U
+    uint32_t m_tpDwell = 0;        //!< TP-2: consecutive counted cycles with tr(P) <= the lock level
     uint64_t m_tpUncertain = 0;    //!< TP-1: node-cycles decided with U true
     uint64_t m_tpCycles = 0;       //!< TP-1: node-cycles decided
     uint64_t m_tpToFalse = 0;      //!< TP-1: U -> false transitions

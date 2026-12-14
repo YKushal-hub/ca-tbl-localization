@@ -410,6 +410,80 @@ main(int argc, char* argv[])
         p.Step(2.5, RangesFrom(four, 0.0, 0.0), 0, 3, 3, 7u);
         Check(p.ReseedAttempts() == 2, "RS-2 trigger: the first >= 3-range cycle after a coast is an attempt");
     }
+
+    // ---- TP-2 --twoPhaseExitDwell / lock and re-entry levels
+    std::cout << "\nTP-2 exit dwell\n";
+    {
+        auto mk = [](uint32_t dwell, double lock, double reentry, double sigma) {
+            CaTblPolicyConfig cfg;
+            cfg.mode = CA_TBL_MODE_FULL;
+            cfg.benefitLambda = 100.0;
+            cfg.twoPhaseFlatUntilLock = true;
+            cfg.fixedVarThresholdM2 = 400.0;
+            cfg.twoPhaseExitDwell = dwell;
+            cfg.twoPhaseLockLevelM2 = lock;
+            cfg.twoPhaseReentryM2 = reentry;
+            CaTblPolicy p;
+            p.Configure(cfg);
+            p.Initialize(0.0, 0.0, sigma, 5.0);
+            return p;
+        };
+        // sigma 2 m: tr(P) is far under 200, so every counted cycle is "at or below the lock level".
+        CaTblPolicy d1 = mk(1, 0.0, 0.0, 2.0);
+        d1.Step(2.5, ThreeNear(), 0, 3, 3, 7u);
+        Check(!d1.TwoPhaseFlat() && d1.TwoPhaseToFalse() == 1, "TP-2: dwell 1 (default) leaves on the first counted cycle, as TP-1");
+        CaTblPolicy d3 = mk(3, 0.0, 0.0, 2.0);
+        d3.Step(2.5, ThreeNear(), 0, 3, 3, 7u);
+        d3.Step(2.5, ThreeNear(), 0, 3, 3, 7u);
+        Check(d3.TwoPhaseFlat() && d3.TwoPhaseToFalse() == 0, "TP-2: dwell 3: still in phase 1 after two counted cycles");
+        // a coast cycle (no ranges) is not counted: it neither advances nor resets the run
+        d3.Step(2.5, std::vector<CaTblRangeMeasurement>(), 0, 3, 3, 7u);
+        Check(d3.TwoPhaseCycles() == 2 && d3.TwoPhaseFlat(), "TP-2: a coast cycle is not a counted cycle");
+        d3.Step(2.5, ThreeNear(), 0, 3, 3, 7u);
+        Check(!d3.TwoPhaseFlat() && d3.TwoPhaseToFalse() == 1, "TP-2: dwell 3: leaves on the third counted cycle");
+        // the run resets on a counted cycle above the lock level: lock level 1e-3 is never met after the first (large) P
+        CaTblPolicy r = mk(2, 1.0e-3, 0.0, 2.0);
+        for (int i = 0; i < 5; ++i)
+        {
+            r.Step(2.5, ThreeNear(), 0, 3, 3, 7u);
+        }
+        Check(r.TwoPhaseFlat() && r.TwoPhaseToFalse() == 0, "TP-2: tr(P) above the lock level never completes the dwell");
+        // lock level and re-entry level: lock 1e6, re-entry 1e-6 (below any tr(P)): leaves at once, comes straight back
+        CaTblPolicy lv = mk(1, 1.0e6, 1.0e-6, 2.0);
+        lv.Step(2.5, ThreeNear(), 0, 3, 3, 7u);
+        Check(!lv.TwoPhaseFlat(), "TP-2: lock level 1e6: leaves");
+        lv.Step(2.5, ThreeNear(), 0, 3, 3, 7u);
+        Check(lv.TwoPhaseFlat(), "TP-2: re-entry level 1e-6: tr(P) above it, U true again");
+    }
+    // ---- DV-1 dead-poll veto sequencing
+    std::cout << "\nDV-1 CaTblDeadPollVeto\n";
+    {
+        CaTblDeadPollVeto off(0);
+        Check(!off.Decide(CA_TBL_TIER_2P4) && off.Vetoes() == 0, "DV-1: N = 0 never vetoes");
+        CaTblDeadPollVeto v(2);
+        Check(!v.Decide(CA_TBL_TIER_2P4), "DV-1: no history: polls");
+        v.NotePoll(CA_TBL_TIER_2P4, 0);
+        v.NoteFloor(0);
+        Check(!v.Decide(CA_TBL_TIER_2P4), "DV-1: one dead poll < N = 2: polls");
+        v.NotePoll(CA_TBL_TIER_2P4, 0);
+        Check(v.Decide(CA_TBL_TIER_2P4) && v.Decide(CA_TBL_TIER_2P4) && v.Decide(CA_TBL_TIER_2P4),
+              "DV-1: two dead polls and a silent floor: the next three eligible cycles are vetoed");
+        Check(!v.Decide(CA_TBL_TIER_2P4) && v.Probes() == 1 && v.Vetoes() == 3, "DV-1: the 4th eligible cycle is a probe (polls)");
+        v.NotePoll(CA_TBL_TIER_2P4, 0);
+        Check(v.Decide(CA_TBL_TIER_2P4) && v.Decide(CA_TBL_TIER_2P4) && v.Decide(CA_TBL_TIER_2P4) && !v.Decide(CA_TBL_TIER_2P4) &&
+                  v.Probes() == 2 && v.Vetoes() == 6,
+              "DV-1: a dead probe: three more vetoes, then the next probe");
+        v.NotePoll(CA_TBL_TIER_2P4, 2);
+        Check(!v.Decide(CA_TBL_TIER_2P4), "DV-1: a probe that finds a static range ends the veto");
+        v.NotePoll(CA_TBL_TIER_2P4, 0);
+        v.NotePoll(CA_TBL_TIER_2P4, 0);
+        v.NoteFloor(3);
+        Check(!v.Decide(CA_TBL_TIER_2P4), "DV-1: a floor poll that found ranges ends the veto");
+        v.NoteFloor(0);
+        Check(v.Decide(CA_TBL_TIER_2P4), "DV-1: silent floor again: vetoed");
+        Check(!v.Decide(CA_TBL_TIER_868), "DV-1: the 868 MHz tier is never vetoed");
+        Check(!v.Decide(CA_TBL_TIER_UWB), "DV-1: a tier change resets the history (polls)");
+    }
     std::cout << "\n  " << g_pass << " passed, " << g_fail << " failed\n";
     return g_fail == 0 ? 0 : 1;
 }

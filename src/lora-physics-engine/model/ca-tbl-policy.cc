@@ -3089,14 +3089,26 @@ CaTblPolicy::StepImpl(double dt,
     if (m_config.twoPhaseFlatUntilLock &&
         (m_config.mode == CA_TBL_MODE_FULL || m_config.mode == CA_TBL_MODE_NO_INTEGRITY))
     {
-        if (m_twoPhaseU && trigVar <= m_config.fixedVarThresholdM2 * 0.5)
+        const double tpLock = (m_config.twoPhaseLockLevelM2 > 0.0) ? m_config.twoPhaseLockLevelM2
+                                                                   : m_config.fixedVarThresholdM2 * 0.5;
+        const double tpReentry = (m_config.twoPhaseReentryM2 > 0.0) ? m_config.twoPhaseReentryM2
+                                                                     : m_config.fixedVarThresholdM2;
+        if (m_twoPhaseU)
         {
-            m_twoPhaseU = false;
-            ++m_tpToFalse;
+            // TP-2: the dwell counts COUNTED cycles only (this block sits after the coast return, as TP-1's counter does);
+            // a counted cycle above the lock level resets it. With the default dwell of 1 this is TP-1 exactly.
+            m_tpDwell = (trigVar <= tpLock) ? m_tpDwell + 1 : 0;
+            if (m_tpDwell >= std::max<uint32_t>(1, m_config.twoPhaseExitDwell))
+            {
+                m_twoPhaseU = false;
+                m_tpDwell = 0;
+                ++m_tpToFalse;
+            }
         }
-        else if (!m_twoPhaseU && trigVar > m_config.fixedVarThresholdM2)
+        else if (trigVar > tpReentry)
         {
             m_twoPhaseU = true;
+            m_tpDwell = 0;
         }
         flatPhase = m_twoPhaseU;
         ++m_tpCycles;

@@ -1288,6 +1288,18 @@ CaTblQuantise(double x)
     return static_cast<uint8_t>(x * 255.0 + 0.5);
 }
 
+/** DV-1. How many of these ranges are to surveyed gateways (static anchors; finders and peers excluded). */
+static size_t
+CountStaticRanges(const std::vector<CaTblRangeMeasurement>& v)
+{
+    size_t n = 0;
+    for (const auto& m : v)
+    {
+        n += (m.sourceKind == CA_TBL_SRC_SURVEYED_GATEWAY) ? 1u : 0u;
+    }
+    return n;
+}
+
 /** DC-11. A range's source kind from the id classes: 101-499 surveyed gateways (and the
  *  legacy topology's anchors), 501+ finders, anything else a peer tag. */
 static uint8_t
@@ -7660,6 +7672,10 @@ struct SpecOptions
     uint32_t worldJitterKey = 0;          //!< WJ-1: the key
     bool benefitZeroGainCheapest = false; //!< ZG-1: under the benefit rule, escalate 868 -> 2.4 at zero gain when 2.4 is measured cheaper
     bool caFilterReseed = false;          //!< RS-2: CA arms reseed the filter position from a sound multilateration of the cycle's own ranges when it disagrees
+    double twoPhaseLockLevelM2 = 0.0;     //!< TP-2: U goes false at tr(P) <= this (0 = 0.5 x the FT threshold)
+    double twoPhaseReentryM2 = 0.0;       //!< TP-2: U goes true at tr(P) > this (0 = the FT threshold)
+    uint32_t twoPhaseExitDwell = 1;       //!< TP-2: ... but only after this many consecutive counted cycles at or below the lock level
+    uint32_t subjDeadPollVeto = 0;        //!< DV-1: a CA subject skips its 2.4 GHz / UWB poll after this many dead polls and a silent floor (0 = off)
     bool twoPhaseFlatUntilLock = false;   //!< TP-1: a CA node takes FT's tier decision and keeps the 868 MHz floor slot until its tr(P) falls to FT's demotion threshold
     bool lostModeInflate = false;    //!< LOST-1: ekf5 re-opens P when >= 3 of the last 10 range NIS exceed chi^2_1(0.99)
     bool floorLog = false;           //!< --floorLog: write floorlog_<arm>_seed<N>.csv, one row per measured node per cycle (output only)
@@ -8352,6 +8368,9 @@ RunArm(CaTblPolicyMode armMode,
     pcfg.benefitReachSigma = spec.benefitReachSigma; // RS-1 (false by default)
     pcfg.benefitZeroGainCheapest = spec.benefitZeroGainCheapest; // ZG-1 (false by default)
     pcfg.twoPhaseFlatUntilLock = spec.twoPhaseFlatUntilLock;     // TP-1 (false by default)
+    pcfg.twoPhaseLockLevelM2 = spec.twoPhaseLockLevelM2;         // TP-2 (0 = TP-1's level)
+    pcfg.twoPhaseReentryM2 = spec.twoPhaseReentryM2;             // TP-2 (0 = TP-1's level)
+    pcfg.twoPhaseExitDwell = spec.twoPhaseExitDwell;             // TP-2 (1 = TP-1)
     pcfg.caFilterReseed = spec.caFilterReseed;                   // RS-2 (false by default; acts only in the CA modes)
     pcfg.lostModeInflate = spec.lostModeInflate;     // LOST-1 (false by default)
     // --- S2-C --- --nlosRSource (operative by default, which is 0 and changes nothing)
@@ -9931,6 +9950,7 @@ RunArm(CaTblPolicyMode armMode,
         uint64_t requests = 0;
         uint64_t deferredAway = 0;
         uint64_t floorCycles = 0;
+        CaTblDeadPollVeto dv; // DV-1 (inert unless --subjDeadPollVeto)
         double meshBilledAir[CA_TBL_TIER_COUNT] = {0.0, 0.0, 0.0};
         uint64_t meshBilledFrames[CA_TBL_TIER_COUNT] = {0, 0, 0};
         std::map<uint32_t, double> negLastContact; // --traceNegInfo: finder id -> last range to it (s)
@@ -10988,6 +11008,7 @@ RunArm(CaTblPolicyMode armMode,
                 sb.beaconToaS[ti] = beaconToaS[ti];
             }
             SubjectExtra ex;
+            ex.dv = CaTblDeadPollVeto(spec.subjDeadPollVeto); // DV-1 (n = 0: inert)
             std::ostringstream sfn;
             sfn << traceDir << "/subjtrace_" << CaTblPolicyModeName(armMode) << "_seed" << seed
                 << "_subj" << sb.nodeId << ".csv";
@@ -13218,9 +13239,20 @@ RunArm(CaTblPolicyMode armMode,
                         actM.insert(actM.end(), m.begin(), m.end());
                     }
                 }
+                else if (spec.subjDeadPollVeto > 0 &&
+                         (mode == CA_TBL_MODE_FULL || mode == CA_TBL_MODE_NO_INTEGRITY) && ex.dv.Decide(act))
+                {
+                    // DV-1: a real skip. The radio still listens (CAD, as the preempted slot is billed above); no exchange is
+                    // made, no range is drawn from the engine, and the cycle goes on as if the poll had returned nothing.
+                    sb.energy.AccountCad(act);
+                }
                 else
                 {
                     actM = rangeS(act);
+                    if (spec.subjDeadPollVeto > 0 && (mode == CA_TBL_MODE_FULL || mode == CA_TBL_MODE_NO_INTEGRITY))
+                    {
+                        ex.dv.NotePoll(act, CountStaticRanges(actM));
+                    }
                 }
                 std::vector<CaTblRangeMeasurement> floorM;
                 benefit868LastSkip = false;
@@ -13236,6 +13268,10 @@ RunArm(CaTblPolicyMode armMode,
                         floorM = rangeS(CA_TBL_TIER_868);
                         floorLogRanged = true;
                         ++ex.floorCycles;
+                        if (spec.subjDeadPollVeto > 0)
+                        {
+                            ex.dv.NoteFloor(CountStaticRanges(floorM)); // DV-1
+                        }
                         cache868(sb.nodeId, floorM); // TII-1
                     }
                 }
@@ -18657,6 +18693,18 @@ RunArm(CaTblPolicyMode armMode,
                       << " of " << tpN << "; U->false transitions " << tpT << " (tag 0: " << policy.TwoPhaseUncertainCycles()
                       << " of " << policy.TwoPhaseCycles() << ", " << policy.TwoPhaseToFalse() << ")\n";
         }
+        if (spec.subjDeadPollVeto > 0 && subj && (mode == CA_TBL_MODE_FULL || mode == CA_TBL_MODE_NO_INTEGRITY))
+        {
+            uint64_t dvV = 0;
+            uint64_t dvP = 0;
+            for (const SubjectExtra& e : subj->extra)
+            {
+                dvV += e.dv.Vetoes();
+                dvP += e.dv.Probes();
+            }
+            std::cout << "    DV-1 subjDeadPollVeto (" << CaTblPolicyModeName(armMode) << ", N " << spec.subjDeadPollVeto
+                      << "): vetoed polls " << dvV << ", probes " << dvP << " over " << subj->extra.size() << " subjects\n";
+        }
         if (spec.relayNisInflate)
         {
             std::cout << "    B1 relayNisInflate (" << CaTblPolicyModeName(armMode) << "): tag-0 running NIS "
@@ -20340,6 +20388,23 @@ main(int argc, char* argv[])
                  "and never skips the 868 MHz floor slot; the benefit rule, ZG-1, ReachSigma, KeepLift and TII-1 are bypassed. While "
                  "U is false CA's own rules run unchanged.",
                  spec.twoPhaseFlatUntilLock);
+    cmd.AddValue("twoPhaseLockLevelM2",
+                 "TP-2. 0 (default): TP-1's own level, 0.5 x fixedVarThresholdM2. > 0: U goes false at tr(P) <= this value (m^2).",
+                 spec.twoPhaseLockLevelM2);
+    cmd.AddValue("twoPhaseReentryM2",
+                 "TP-2. 0 (default): TP-1's own level, fixedVarThresholdM2. > 0: U goes true again at tr(P) > this value (m^2).",
+                 spec.twoPhaseReentryM2);
+    cmd.AddValue("twoPhaseExitDwell",
+                 "TP-2. 1 (default): TP-1 exactly. D > 1: U goes false only after D consecutive COUNTED cycles (the cycles TP-1's "
+                 "own counter counts: those that reach the tier decision, not the coast cycles) with tr(P) <= the lock level; a "
+                 "counted cycle above it resets the run.",
+                 spec.twoPhaseExitDwell);
+    cmd.AddValue("subjDeadPollVeto",
+                 "DV-1. 0 (default): off, byte-identical. N > 0, ca_tbl_full / ca_tbl_no_integrity subjects only (never tag 0): a "
+                 "subject skips its 2.4 GHz / UWB poll when its previous N polls on the active tier delivered no static-anchor "
+                 "range and its last 868 MHz floor poll delivered none either; every 4th such cycle is polled anyway (a probe). "
+                 "The CAD listen is still charged; the cycle then proceeds as if the poll had returned nothing.",
+                 spec.subjDeadPollVeto);
     cmd.AddValue("lostModeInflate",
                  "LOST-1. False (default): off, byte-identical. True: every ekf5 filter counts, over its last 10 ungated "
                  "range updates, those with NIS > chi^2_1(0.99) = 6.635; at >= 3 it re-opens the position covariance to "
