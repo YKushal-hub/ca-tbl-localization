@@ -1681,17 +1681,17 @@ the position covariance to the acquisition prior, keeps the estimate, clears the
 ## 89. `--twoPhaseLockLevelM2`, `--twoPhaseReentryM2`, `--twoPhaseExitDwell` (TP-2; defaults 0, 0, 1 = TP-1 exactly; 2026-12-14)
 
 **Status: REGISTERED POSITIVE (REG-C: B_cur cheaper on every seed within 0.0025 of FT, A_cur identical to FT).** The system W14 = W8 + `--twoPhaseLockLevelM2=3 --twoPhaseReentryM2=6 --twoPhaseExitDwell=10`.
-- **Why.** REG-B's strict R0 held on only 10 of 20 seeds: a single tag-0 phase-1 exit re-rolls the run. On A_cur the exits are brief dips of tr(P) under L, and each re-rolls subjects through the MAC mesh coupling; on B_cur locks are sustained.
+- **Why.** REG-B's strict R0 held on only 10 of 20 seeds: a single tag-0 phase-1 exit re-rolls the run. On A_cur the exits are brief dips of tr(P) under L, and each re-rolls subjects, through a MAC mesh coupling inferred from the NW-0 mesh counters (the exact frame was not identified); on B_cur locks are sustained.
 - **What it does.** U leaves phase 1 only after D consecutive counted cycles at tr(P) <= L (L = `twoPhaseLockLevelM2`, 0 = 0.5 x the FT threshold), and returns above R (`twoPhaseReentryM2`, 0 = the FT threshold). A counted cycle above L resets
   the dwell. With D = 1 and L, R at their defaults the rule is TP-1 exactly. Registered values: L = 3, R = 6, D = 10 (m^2). Needs `--twoPhaseFlatUntilLock=true`; without it the knobs change nothing (G199 N2).
 - **Default off, byte-identical.** 60 s A_cur and B_cur, FT and W8 flags, flags off: every file identical to the REG-B binary (2026-12-14, `diag_A/sv`); G199 N1r/N2 now.
 - **Registered result (REG-C, `report/REG_C_RESULT.md`; prereg fb8988642, result 4e3f2706d; seeds 3301-3320, keys 1-10).**
   - B_cur: R1 on all 20 seeds with the energy rule on all 20 (the pre-registered headline); R2 20 of 20; strict R0 16 of 20 (the four failures are 1-4 cycles of 36,000: seeds 3301, 3304, 3307, 3314). dE -1.301 J [-1.416, -1.191]; worst
     mdE_s -0.915 J (seed 3319); dA5 +0.00004; 186 of 200 keys exactly 0, key SD 0.00043 (REG-B W8: about 0.02).
+  - Cost of the dwell: the saving is about 10% smaller than REG-B's -1.453 J (different seeds); on the same dev seeds -1.336 J (W10) against -1.300 J (W14). About 0.15 J per worker, in exchange for strict R0 on 16 of 20 seeds instead of 10 of 20.
   - A_cur: identical to FT on 200 of 200 runs: E, A5 and every trace column of all five nodes. No saving, by construction.
   - Dev evidence (seeds 9116-9125, K = 10, not registered): B_cur dE -1.300 J, R0 10/10, dA5 exactly 0 on 99 of 100 keys; A_cur 100/100 identical.
-- **Why A_cur cannot do better.** Phase 1 is 96-100% of A_cur node-cycles. Any change to what tag 0 does (or what a subject polls) re-rolls the subjects through the `meshLinks=all` coupling (neighbour tables, relays, refused receptions to sleeping
-  nodes), and the subject lock lottery has a key SD of about 0.1 in dA5. Every attempt to save energy on top of the tie lost accuracy: DV-1 (DD 91), tag-0 UWB futility (below). Radio-neutral levers are 1-5% of energy and the large part would game
+- **Why A_cur cannot do better.** Phase 1 is 96-100% of A_cur node-cycles. Any change to what tag 0 does (or what a subject polls) re-rolls the subjects through a coupling over `meshLinks=all` that is inferred from the NW-0 mesh counters and a listen-sized energy delta (the exact frame was not identified), and the subject lock lottery has a key SD of about 0.1 in dA5. Every attempt to save energy on top of the tie lost accuracy: DV-1 (DD 91), tag-0 UWB futility (below). Radio-neutral levers are 1-5% of energy and the large part would game
   the metric (`diag_A/reportR.md`); the brute-force K to settle a zero true effect at SD 0.10 is about 10,475 keys per seed (419,000 runs). `ANALYSIS_REPORT.md` section 7e (non-repo) and `report/CATBL_TWO_PHASE_RESULTS.md`.
 - **Negative result recorded: W13, `--uwbFutilityCycles=3` on tag 0 on top of TP-2** (existing DD 46 flag, 6 keys, seed 9116): tag 0 first differs at cycle 8 and all 24 subject traces diverge 13-27 cycles later through the mesh; per-key dE
   +0.2 to +0.5 J, dA5 -0.185 to +0.231. Not pursued.

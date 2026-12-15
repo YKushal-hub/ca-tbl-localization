@@ -55,7 +55,7 @@ worst mdA_s -0.00089. A_cur was out of scope (W8 saves nothing there). Claim sup
   with probability about 1e-5 at K = 50: more keys do not help.
 - **TP-2 (lock 3, re-entry 6, dwell 10) makes A_cur identical to FT** (zero tag-0 exits in 100 of 100 dev runs).
 - **Every energy saving on top of it lost accuracy (A_cur, DEV, seeds 9116-9125, K = 10).** DV-1 dead-poll veto W10: dE -0.131 J, dA5 -0.0261, R0/R1/R2 3/10 seeds, dA5 exactly 0 on 4 of 100 keys. W11: dE -0.119, dA5 -0.0307. W12: dE -0.061, dA5 -0.0137. W13 (tag-0 UWB futility, six keys):
-  tag 0 differs at cycle 8, all 24 subject traces diverge 13-27 cycles later through the `meshLinks=all` coupling; per-key dE +0.2 to +0.5 J, dA5 -0.185 to +0.231.
+  tag 0 differs at cycle 8, all 24 subject traces diverge 13-27 cycles later, through a mesh coupling inferred from the NW-0 mesh counters (the exact frame was not identified); per-key dE +0.2 to +0.5 J, dA5 -0.185 to +0.231.
 - **Radio-neutral levers are 1-5% of totalJ** (uplink, downlink, CAD, idle, sleep about 0.05 J); the large pieces would only score on A5 because errM is the node's own onboard estimate and no edge-side estimate is simulated. The "ghost poll" (billing suppressed for an exchange that still
   happens) was rejected as energy-accounting fraud.
 - **Brute force:** at key SD 0.10 and a true effect of 0, K = 10,475 keys per seed gives P(all 20 pass) >= 0.9: about 419,000 runs.
@@ -65,6 +65,7 @@ worst mdA_s -0.00089. A_cur was out of scope (W8 saves nothing there). Claim sup
 
 W14 = W8 + `--twoPhaseLockLevelM2=3 --twoPhaseReentryM2=6 --twoPhaseExitDwell=10`. Seeds 3301-3320, keys 1-10, 800 runs, all rc 0, binary 22e026ea (stamped dirty, disclosed; clean-build reproduction in the result file).
 - **B_cur, as fixed in advance: R1 on all 20 seeds with the energy rule on all 20**; R2 20/20; strict R0 16/20 (four seeds lose 1-4 cycles of 36,000). dE -1.301 J [-1.416, -1.191]; worst mdE_s -0.915 J; worst mdA_s -0.00011; 186 of 200 keys exactly 0; key SD 0.00043.
+- **Cost of the dwell:** the B_cur saving is -1.301 J here against -1.453 J in REG-B (different seeds, about 10% less); on the same dev seeds -1.336 J (W10) against -1.300 J (W14), about 0.15 J per worker, in exchange for strict R0 on 16 of 20 seeds instead of 10 of 20.
 - **A_cur, exact tie: HOLDS on 200 of 200 pairs** (E, A5 and every trace column of all five nodes). No saving, by construction.
 - **DEV evidence it was built on** (seeds 9116-9125, K = 10, `pilot_Q/reportQ2.md` "W14 dwell only"): B_cur dE -1.300 J, R0 10/10, dA5 exactly 0 on 99 of 100 keys; A_cur 100/100 identical.
 
