@@ -16,7 +16,7 @@
 # Checks. Runs 1-6 are the preset at seed 7, 300 s, arms ca_tbl_full + fixed_threshold, trace off:
 #   U1   the fixture suite exits 0 and prints "N passed, 0 failed" with N > 0
 #   N0r  reference (no flags) == new (no flags), byte for byte                       [needs a reference]
-#   N1r  reference (no flags) == new with every flag of this branch set EXPLICITLY to its off value  [needs a reference]
+#   N1r  reference (no flags) == new with every flag of this branch (all twenty, DD 82-91) set EXPLICITLY to its off value  [needs a reference]
 #   N2   TP-2 knobs without --twoPhaseFlatUntilLock change nothing (new default == new + TP-2 knobs)
 #   N3   DV-1 sub-knobs without --subjDeadPollVeto change nothing
 #   N4   the two shadow flags on: every file except shadow*.csv is byte-identical to the default run, and shadow files exist
@@ -48,7 +48,7 @@ if [ -n "$REF" ]; then
 fi
 
 PRE="--specProfile=true --seed=7 --duration=300 --trace=false --arms=ca_tbl_full,fixed_threshold"
-OFF="--twoPhaseFlatUntilLock=false --twoPhaseLockLevelM2=0 --twoPhaseReentryM2=0 --twoPhaseExitDwell=1 --caFilterReseed=false --subjDeadPollVeto=0 --subjDeadPollVetoAfterFix=false --subjDeadPollVetoProbeEvery=4 --shadowFloorVeto=false --shadowFinderContact=false"
+OFF="--benefitArm=fixed_threshold --benefitZeroGainCheapest=false --benefitSkipKeepLift=false --benefitReachSigma=false --benefitReachSigmaEscOnly=false --worldJitterM=0 --worldJitterKey=0 --lostModeInflate=false --nisLog=false --floorLog=false --twoPhaseFlatUntilLock=false --twoPhaseLockLevelM2=0 --twoPhaseReentryM2=0 --twoPhaseExitDwell=1 --caFilterReseed=false --subjDeadPollVeto=0 --subjDeadPollVetoAfterFix=false --subjDeadPollVetoProbeEvery=4 --shadowFloorVeto=false --shadowFinderContact=false"
 TP2="--twoPhaseLockLevelM2=3 --twoPhaseReentryM2=6 --twoPhaseExitDwell=10"
 DV="--subjDeadPollVetoAfterFix=true --subjDeadPollVetoProbeEvery=2"
 SH="--shadowFloorVeto=true --shadowFinderContact=true"
