@@ -72,3 +72,13 @@ A_cur does NOT meet the "cheaper on every seed" goal: the claim is parity by con
 Pairs expected 200; missing 0; E exactly equal 200; A5 exactly equal 200; per-cycle traces identical in every shared column (5 nodes) 200.
 
 **A_cur exact-tie claim (200 of 200 pairs identical): HOLDS.**
+
+## Reproduced with a clean build (2026-12-15)
+
+The registered binary was stamped dirty (`pilot_Q/bin2`, sha256 22e026ea..., "build source d02650250 dirty 3"; the TP-2 code was committed afterwards). RULES section 4.5 needs `dirty 0`, so a sample was re-run from a clean build of the branch.
+
+- **Binary:** `build/scratch/ns3.47-ca_tbl_causal_sim-optimized`, sha256 9f6efda8aeea083ddba930a8dbc12b55db08d83a41637d3909dc7c7d3b05eef6, `run_id.txt` "build source bf6e12ca5 dirty 0" (`git status` clean before and after; commit bf6e12ca5 is the HEAD of `work/2026-12-13-two-phase` at that time). This sha differs from the registered one because the build stamp is compiled in; the outputs below show it is the same simulation.
+- **Pairs (16 runs, the registered command lines of `scripts/reg_c/runone.py`, 1800 s):** B_cur seeds 3301 key 1, 3304 key 5, 3314 key 7, 3320 key 10; A_cur seeds 3309 key 2, 3304 key 5 (the key with the -9 cycle), 3314 key 4, 3320 key 9; W14 and FT each.
+- **Result: every trace (`trace_*`, `subjtrace_*`), `subject_summary.csv` and `arm_summary.csv` is byte-identical to the registered tars in all 16 runs;** `rc` was 0. `run.log` is identical after normalising the output path, except line 1 (the spec-profile NOTE), which counts "142 settings set, 7 given explicitly" instead of "144, 5": the two extra command-line flags, `--stampBuildCommit` and `--stampBinaryHash`, are spec-profile settings that now count as given. They change `run_id.txt` only (RULES section 2). A re-run of the B_cur seed 3304 key 5 pair without the two flags gave an identical `run.log` as well. `wall` was not compared.
+- Scripts and outputs (not in the repo): `/home/kushal/catbl_work/repro/run_repro.py`, `repro.out`, `work/`.
+- This is a sample of 16 of the 800 registered runs, not a re-run of the campaign. The registered numbers above stand; this section only lifts the dirty-build objection for the sampled runs.

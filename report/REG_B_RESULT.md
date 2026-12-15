@@ -54,3 +54,12 @@ Worst seed mdA_s: seed 3291, mdA_s -0.00089 (margin to -0.0025: +0.00161; to -0.
 
 Descriptive: grand mean dA5 +0.0002 [-0.0001, +0.0006], dE -1.453 J [-1.540, -1.365] (bootstrap over seeds B=10000, rng 20261004).
 
+
+## Reproduced with a clean build (2026-12-15)
+
+The registered binary was stamped dirty (`pilot_J/bin`, sha256 2c292609..., "build source e3b80d710 dirty 4"; TP-1 was committed afterwards as ae50bac48). A sample was re-run from a clean build of the branch (the one that carries TP-1 and TP-2, flags off where not given).
+
+- **Binary:** sha256 9f6efda8aeea083ddba930a8dbc12b55db08d83a41637d3909dc7c7d3b05eef6, `run_id.txt` "build source bf6e12ca5 dirty 0".
+- **Pairs (4 runs, the registered command lines of `scripts/reg_b/runone.py`, 1800 s):** B_cur seed 3281 key 1 and seed 3290 key 17, W8 and FT each.
+- **Result: every trace, `subject_summary.csv` and `arm_summary.csv` is byte-identical to the registered tars in all 4 runs;** `rc` 0. `run.log` differs only on line 1 (spec-profile NOTE counts 142/7 against 144/5) because of the two provenance flags `--stampBuildCommit --stampBinaryHash`, which change `run_id.txt` only (same finding as REG-C, where a re-run without the flags matched exactly). `wall` was not compared.
+- This is a sample of 4 of the 2000 registered runs. It shows the code added after the pilot_J build (TP-2, RS-2, DV-1, diagnostics, all off here) leaves the W8 outputs unchanged.
