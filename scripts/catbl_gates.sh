@@ -2463,6 +2463,23 @@ esac
 bash scripts/benefit_arm_gate_selftest.sh "$WORK/g198st" || fail G198 "G198 negative fixtures"
 finish G198
 
+# ---------------- G199: the two-phase switching line (docs/DESIGN_DECISIONS.md sections 83-91): TP-1 --twoPhaseFlatUntilLock, TP-2
+# --twoPhaseLockLevelM2 / --twoPhaseReentryM2 / --twoPhaseExitDwell, RS-2 --caFilterReseed, DV-1 --subjDeadPollVeto*, and the log-only
+# --shadowFloorVeto / --shadowFinderContact. Runs ca_tbl_zerogain_test (in no other gate) and requires a pass; every flag off is
+# byte-identical to a reference binary (TWO_PHASE_REF; the REG-B binary is one; without it N0r/N1r are NOT RUN, not PASS); the TP-2
+# knobs, the DV-1 sub-knobs and the shadow flags change nothing when their master is off; and on A_cur at 300 s W14 equals FT in every
+# csv/json file while W8 does not (the control). Value validation is not checked: the flags do not validate (docs/TECH_DEBT.md).
+# Exit 2 (a run failed or wrote nothing) is ERROR, not FAIL. Negative fixtures in scripts/two_phase_gate_selftest.sh (rule 6).
+printf '\n--- G199 two-phase switching (TP-1, TP-2, RS-2, DV-1, shadow flags) ---\n'
+bash scripts/two_phase_gate.sh "$PWD/build/scratch/ns3.47-ca_tbl_causal_sim-optimized" "$WORK/g199"
+case $? in
+    0) ;;
+    1) fail G199 "two-phase switching: a check failed" ;;
+    *) gerror G199 "two-phase switching gate could not run" ;;
+esac
+bash scripts/two_phase_gate_selftest.sh "$WORK/g199st" || fail G199 "G199 negative fixtures"
+finish G199
+
 # ------------------------------------------------------------------ summary
 printf '\n\n================ GATE SUMMARY (seed=%s duration=%s) ================\n' "$SEED" "$DUR"
 SUITE_BAD=0
