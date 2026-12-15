@@ -2,7 +2,7 @@
 
 This report ties together the line of work on branch `work/2026-12-13-two-phase`. It separates three kinds of evidence, and marks each number with its kind:
 **REGISTERED** (pre-registration committed before the first run, fresh seeds, rules fixed in advance), **DEV** (development pilots on dev seeds; not registered; used to choose designs and tolerances), and **DIAGNOSTIC**
-(measurements on existing runs). Non-repo records are cited by path under `/home/kushal/catbl_work/` (they are not tracked; `DATASETS_SUMMARY.md` there is the inventory).
+(measurements on existing runs). The small text records it cites were copied into `report/records/catbl_two_phase/` (see its README.md for the original `/home/kushal/catbl_work/` paths); run data, tars and the pilot and campaign directories stay outside the repository, and `DATASETS_SUMMARY.md` (copied there) is their inventory.
 
 **Terms.** CA = `ca_tbl_full`. FT = `fixed_threshold` (escalates when tr(P) > 12 m^2, demotes after five cycles below 6 m^2). A5 = pooled share of cycles with errM <= 25 m over the five workers. E = mean totalJ over subject rows 1-5.
 A_cur = the 5 km preset configuration. B_cur = the endgame (`--boxHalf=750 --finderMode=1`). dA, dE = CA minus FT. The owner's goal: on every seed, lower energy and dA >= 0 (strict), seed means taken over jitter keys.
@@ -20,7 +20,7 @@ A_cur = the 5 km preset configuration. B_cur = the endgame (`--boxHalf=750 --fin
 | ZEROGAIN (flag on) | 3261-3280 | TRADES | -0.63 | -0.027 | -3.21 | -0.001 |
 
 B_cur always saves about 3 J with accuracy unchanged. A_cur costs more energy than FT in the first three, because CA's unreachable subjects sat on 868 MHz 63.6% of the time against FT's 20.0%. ZEROGAIN fixes that (-1.13 J) and
-trades it for accuracy. Disclosures: BEN has no analysis file; LOST and MIRROR share binary 5f4fec75; `zerogain_strict.txt` reads INVALID because its analyser carried that wrong hash (the corrected file carries the verdict).
+trades it for accuracy. Disclosures: BEN has no analysis file; LOST and MIRROR share binary 5f4fec75; `report/records/catbl_two_phase/zerogain_strict.txt` reads INVALID because its analyser carried that wrong hash (the corrected file carries the verdict).
 
 ## 2. Failure diagnosis (DEV and DIAGNOSTIC, 2026-12-11 to 12-13)
 
@@ -50,7 +50,7 @@ worst mdA_s -0.00089. A_cur was out of scope (W8 saves nothing there). Claim sup
 
 ## 5. Why the strict goal fails at 5 km, and what was tried (DIAGNOSTIC and DEV)
 
-`ANALYSIS_REPORT.md` section 7e (non-repo) and `diag_A/reportQ.md`, `reportR.md`, `reportS7.md`, `pilot_Q/reportQ2.md`:
+`report/records/catbl_two_phase/ANALYSIS_REPORT.md` section 7e (non-repo) and `report/records/catbl_two_phase/reportQ.md`, `report/records/catbl_two_phase/reportR.md`, `report/records/catbl_two_phase/reportS7.md`, `report/records/catbl_two_phase/reportQ2.md`:
 - **All A_cur divergence is tag-0 phase-1 exits (C1).** Of 200 pilot-J A_cur pairs, the 54 keys with no exit are bit-identical to FT (dA5 = 0 and dE = 0); the 146 keys with at least one exit have key SD of dA5 0.097. A zero-effect campaign passes "seed mean >= -0.0025 on all 20 seeds"
   with probability about 1e-5 at K = 50: more keys do not help.
 - **TP-2 (lock 3, re-entry 6, dwell 10) makes A_cur identical to FT** (zero tag-0 exits in 100 of 100 dev runs).
@@ -67,7 +67,7 @@ W14 = W8 + `--twoPhaseLockLevelM2=3 --twoPhaseReentryM2=6 --twoPhaseExitDwell=10
 - **B_cur, as fixed in advance: R1 on all 20 seeds with the energy rule on all 20**; R2 20/20; strict R0 16/20 (four seeds lose 1-4 cycles of 36,000). dE -1.301 J [-1.416, -1.191]; worst mdE_s -0.915 J; worst mdA_s -0.00011; 186 of 200 keys exactly 0; key SD 0.00043.
 - **Cost of the dwell:** the B_cur saving is -1.301 J here against -1.453 J in REG-B (different seeds, about 10% less); on the same dev seeds -1.336 J (W10) against -1.300 J (W14), about 0.15 J per worker, in exchange for strict R0 on 16 of 20 seeds instead of 10 of 20.
 - **A_cur, exact tie: HOLDS on 200 of 200 pairs** (E, A5 and every trace column of all five nodes). No saving, by construction.
-- **DEV evidence it was built on** (seeds 9116-9125, K = 10, `pilot_Q/reportQ2.md` "W14 dwell only"): B_cur dE -1.300 J, R0 10/10, dA5 exactly 0 on 99 of 100 keys; A_cur 100/100 identical.
+- **DEV evidence it was built on** (seeds 9116-9125, K = 10, `report/records/catbl_two_phase/reportQ2.md` "W14 dwell only"): B_cur dE -1.300 J, R0 10/10, dA5 exactly 0 on 99 of 100 keys; A_cur 100/100 identical.
 
 ## 7. The claim, exactly
 
@@ -94,8 +94,8 @@ All are default off. Gate G199 (`scripts/two_phase_gate.sh`) covers 88-91 and th
 
 ## 9. Provenance caveats (carried over)
 
-- BEN has no analysis file. LOST and MIRROR share binary 5f4fec75 although their registered commits differ. `zerogain_strict.txt` is INVALID by an analyser-hash error, disclosed; the corrected file carries the same tables.
+- BEN has no analysis file. LOST and MIRROR share binary 5f4fec75 although their registered commits differ. `report/records/catbl_two_phase/zerogain_strict.txt` is INVALID by an analyser-hash error, disclosed; the corrected file carries the same tables.
 - The pilot binaries are stamped "dirty": built from working trees whose edits were committed afterwards (G 7441b222f, J e3b80d710, M2 ae50bac48; REG-C's binary: built at d02650250 dirty 3, committed as 02365a92c). The sha256 of each binary is exact; the commit labels are approximate.
-- `pilot_M2/anJ.py`'s header names pilot J's binary; the real M2 binary is 735237f5.
+- `report/records/catbl_two_phase/anJ.py`'s header names pilot J's binary; the real M2 binary is 735237f5.
 - `lostwFTdn2` ran on BEN's registered seeds 3201-3214 as Phase A development material, before the LOST prereg.
 - Screens C-F (dev seeds 9011-9035) lived in /tmp and were lost to a reboot on 2026-12-13; only their numbers survive, from the session record.

@@ -1657,7 +1657,7 @@ the position covariance to the acquisition prior, keeps the estimate, clears the
 - `--shadowFloorVeto` writes `shadowveto_<arm>_seed<N>.csv`: per node-cycle the ranges the 868 floor and the active tier delivered, and whether a floor-first veto predicate would have held. It measured the regret of a veto that was
   then built as DV-1 (DD 91).
 - `--shadowFinderContact` writes `shadowfinder_<arm>_seed<N>.csv`: per subject-cycle the distance to the nearest finder and gateway, finder counts within each tier's nominal reach, and per tier the polls, heard, blocked, unanswered
-  and delivered finder and gateway ranges. S7 (`diag_A/reportS7.md`, non-repo): on A_cur the nearest finder is never closer than 1856 m (median 4647 m), no finder is ever within 900 m (2.4 GHz) or 30 m (UWB), 72% of missed
+  and delivered finder and gateway ranges. S7 (`report/records/catbl_two_phase/reportS7.md`, non-repo): on A_cur the nearest finder is never closer than 1856 m (median 4647 m), no finder is ever within 900 m (2.4 GHz) or 30 m (UWB), 72% of missed
   in-reach contacts are 868 duty-cap skips; realistic dA5 of a finder-contact rule about +0.001, hard ceiling +0.022. No rule was built.
 - **Byte-identity.** G199 N1r (flags off explicit, 110 files against the REG-B binary) and N4 (shadow flags on: every non-shadow file identical, four non-empty shadow files present). For `--shadowFinderContact` also 60 s
   A_cur and B_cur, FT and W8, flag on against off, on 2026-12-14.
@@ -1674,7 +1674,7 @@ the position covariance to the acquisition prior, keeps the estimate, clears the
 - **Default off, byte-identical.** The flag-off binary equals the pre-change build on 60 s runs (seed 3199, three arms; REG-B prereg), and G199 N1r/N2 show it again.
 - **Registered result (REG-B, `report/REG_B_RESULT.md`; seeds 3281-3300, keys 1-50, B_cur, W8 = W7 + TP-1; prereg 3a1d65292, result 14faf1f1c).** Headline as fixed in advance: R1 (mdA_s >= -0.0025) passes on all 20 seeds with the energy
   rule on all 20; R2 20 of 20; strict R0 10 of 20. dE -1.453 J [-1.540, -1.365]; worst seed mdE_s -1.060 J; worst mdA_s -0.00089. Claim: cheaper on every seed and within 0.0025 of FT on every seed; NOT more accurate on every seed.
-- **A_cur (dev evidence, pilot J seeds 9056-9075, not registered).** W8 is FT for 96% of node-cycles and saves -0.035 J, dA5 -0.0002; the whole spread comes from the 73% of keys in which tag 0 leaves phase 1 (C1, `diag_A/reportQ.md`).
+- **A_cur (dev evidence, pilot J seeds 9056-9075, not registered).** W8 is FT for 96% of node-cycles and saves -0.035 J, dA5 -0.0002; the whole spread comes from the 73% of keys in which tag 0 leaves phase 1 (C1, `report/records/catbl_two_phase/reportQ.md`).
   TP-2 (DD 89) removes it. Mechanism, diagrams and the A_cur/B_cur contrast: `Architecture.md` sections 2.3 and 9.2.
 - **Gate.** G199 (the fixture suite `ca_tbl_zerogain_test` carries the TP-1 cases: phase 1 equals FT, exit, re-entry).
 
@@ -1692,7 +1692,7 @@ the position covariance to the acquisition prior, keeps the estimate, clears the
   - A_cur: identical to FT on 200 of 200 runs: E, A5 and every trace column of all five nodes. No saving, by construction.
   - Dev evidence (seeds 9116-9125, K = 10, not registered): B_cur dE -1.300 J, R0 10/10, dA5 exactly 0 on 99 of 100 keys; A_cur 100/100 identical.
 - **Why A_cur cannot do better.** Phase 1 is 96-100% of A_cur node-cycles. Any change to what tag 0 does (or what a subject polls) re-rolls the subjects through a coupling over `meshLinks=all` that is inferred from the NW-0 mesh counters and a listen-sized energy delta (the exact frame was not identified), and the subject lock lottery has a key SD of about 0.1 in dA5. Every attempt to save energy on top of the tie lost accuracy: DV-1 (DD 91), tag-0 UWB futility (below). Radio-neutral levers are 1-5% of energy and the large part would game
-  the metric (`diag_A/reportR.md`); the brute-force K to settle a zero true effect at SD 0.10 is about 10,475 keys per seed (419,000 runs). `ANALYSIS_REPORT.md` section 7e (non-repo) and `report/CATBL_TWO_PHASE_RESULTS.md`.
+  the metric (`report/records/catbl_two_phase/reportR.md`); the brute-force K to settle a zero true effect at SD 0.10 is about 10,475 keys per seed (419,000 runs). `report/records/catbl_two_phase/ANALYSIS_REPORT.md` section 7e and `report/CATBL_TWO_PHASE_RESULTS.md`.
 - **Negative result recorded: W13, `--uwbFutilityCycles=3` on tag 0 on top of TP-2** (existing DD 46 flag, 6 keys, seed 9116): tag 0 first differs at cycle 8 and all 24 subject traces diverge 13-27 cycles later through the mesh; per-key dE
   +0.2 to +0.5 J, dA5 -0.185 to +0.231. Not pursued.
 - **Gate.** G199 T1/T2: at 300 s on A_cur W14 equals FT in all 58 csv/json files, and W8 does not (52 of 58 differ).
@@ -1714,7 +1714,7 @@ have at least three ranges; a fresh multilateration is within 25 m on 94% of tho
 **Status: NOT ADOPTED; negative result recorded.** A CA subject skips its 2.4 GHz / UWB poll (a real skip: the radio still listens for CAD, no exchange is made and none is billed) when its previous N polls on the active tier gave no
 static-anchor range and its last floor poll gave none; every M-th eligible cycle is a probe. Tag 0 is excluded. Motive: on A_cur FT 57.2% of tag 0's energy (9.12 J of 15.95 J) is dead polls, an active tier >= 2.4 GHz that delivered no range (reportQ, Q1). The "ghost poll" variant (billing suppressed for an
 exchange that still happens) was rejected as energy-accounting fraud: any skip must be a real skip.
-- **Result (pilot Q, seeds 9116-9125, K = 10, A_cur, dev evidence not registered; `pilot_Q/reportQ2.md`).** On top of TP-2 (W10: N = 2) dE -0.131 J, dA5 -0.0261 [-0.0488, -0.0025], R0/R1/R2 on 3 of 10 seeds; dA5 exactly 0 on only 4 of 100 keys.
+- **Result (pilot Q, seeds 9116-9125, K = 10, A_cur, dev evidence not registered; `report/records/catbl_two_phase/reportQ2.md`).** On top of TP-2 (W10: N = 2) dE -0.131 J, dA5 -0.0261 [-0.0488, -0.0025], R0/R1/R2 on 3 of 10 seeds; dA5 exactly 0 on only 4 of 100 keys.
   Gentler variants: W11 (after first fix, M = 4) dE -0.119 J, dA5 -0.0307; W12 (N = 4, M = 2) dE -0.061 J, dA5 -0.0137. No variant preserves trajectories: the vetoed polls include the rare lock-enabling ranges.
   On B_cur DV-1 added nothing (W10 -1.336 J against W14 -1.300 J, key SD 0.0015 against 0.00008).
 - **Default off, byte-identical.** 60 s A_cur and B_cur, FT and W8 flags: identical to the REG-B binary (2026-12-14); with N = 2 and the new knobs at default identical to the d02650250 build; G199 N1r and N3.
