@@ -73,7 +73,8 @@ double
 CaTblPolicy::BenefitTierGain(CaTblTier tier, const std::vector<CaTblRangeMeasurement>& meas) const
 {
     const bool uwb = (tier == CA_TBL_TIER_UWB);
-    const double reach = uwb ? m_config.uwbPredictRadiusM : m_config.t2PredictRadiusM;
+    const double reach = uwb ? m_config.uwbPredictRadiusM
+                          : (m_config.benefitReachSigmaEscOnly ? m_config.t2PredictRadiusM : ReachRadius2p4()); // RS-1/RS-2: UWB's radius is left alone
     const double sig = uwb ? m_config.benefitSigmaUwbM : m_config.benefitSigma2p4M;
     std::vector<CaTblBenefitAnchor> cand;
     for (const CaTblRangeMeasurement& m : meas)
@@ -648,9 +649,21 @@ CaTblPolicy::AuxPassesGate(double rScale)
     return false;
 }
 
+namespace
+{
+//! --nisLog context label for the duration of one fusing call; back to 0 on every exit. No effect on the update.
+struct NisCtxScope
+{
+    CaTblPolicy& p;
+    NisCtxScope(CaTblPolicy& pol, int ctx) : p(pol) { p.SetNisCtx(ctx); }
+    ~NisCtxScope() { p.SetNisCtx(0); }
+};
+} // namespace
+
 __attribute__((noinline)) void
 CaTblPolicy::FuseAux()
 {
+    NisCtxScope nisCtx(*this, 2);
     if (!AuxPassesGate(1.0))
     {
         return;
@@ -672,6 +685,7 @@ void
 CaTblPolicy::FltFuseSparse(double x, double y, double v, const CaTblRangeMeasurement& a,
                            const CaTblRangeMeasurement& b)
 {
+    NisCtxScope nisCtx(*this, 1);
     if (m_config.sparseRangeGeometry)
     {
         FltFusePair(a, b);
@@ -683,6 +697,7 @@ CaTblPolicy::FltFuseSparse(double x, double y, double v, const CaTblRangeMeasure
 void
 CaTblPolicy::FuseAuxInflated(double rScale)
 {
+    NisCtxScope nisCtx(*this, 2);
     if (!AuxPassesGate(rScale))
     {
         return;
@@ -1168,6 +1183,7 @@ CaTblPolicy::Initialize(double x0, double y0, double posStdM, double velStdMps)
         m_ekf5.SetFinderConsider(m_config.ekf5FinderConsider, m_config.ekf5FinderConsiderVar);
         m_ekf5.SetPeerSplitCi(m_config.peerSplitCi); // DD 57
         m_ekf5.SetRelayGate(m_config.ekf5RelayGate);
+        m_ekf5.SetLostMode(m_config.lostModeInflate); // LOST-1
         m_ekf5.SetIterate(m_config.ekf5Iterate, m_config.ekf5IterateTolM);
         m_ekf5.SetWindow(m_config.ekf5Window, m_config.ekf5WindowMin, m_config.ekf5BiasSigma, m_config.ekf5ScaleSigma);
         m_ekf5.SetStateBounds(m_config.ekf5StateBoundsK, m_config.ekf5BiasSigma, m_config.ekf5ScaleSigma);
@@ -1667,6 +1683,143 @@ CaTblPolicy::RawMultilaterationWeighted(const std::vector<CaTblRangeMeasurement>
     return true;
 }
 
+// RS-2 --caFilterReseed. Returns true when the position was reseeded (the caller then skips this cycle's filter update).
+bool
+CaTblPolicy::TryCaFilterReseed(const std::vector<CaTblRangeMeasurement>& allMeas, const std::vector<double>& allVarM2)
+{
+    if (m_rsRefractory > 0 || !m_config.imuFilterEkf5 || allMeas.size() != allVarM2.size())
+    {
+        return false;
+    }
+    // The fix uses only 2.4 GHz / UWB ToF ranges (tier 1, 2) to STATIC anchors (surveyed gateways, finders). 868 MHz RSSI ranges
+    // (sigma ~ 1e3 m), relayed and peer ranges (estimated anchor positions) are excluded: they let a fix with fewer than 3 ToF sites
+    // pass the soundness gate. Sites: gateways by position (within 5 cm = one), all finders together = one site (501/502 are co-located).
+    std::vector<CaTblRangeMeasurement> meas;
+    std::vector<double> varM2;
+    std::vector<std::pair<double, double>> anc;
+    bool finderSeen = false;
+    for (size_t i = 0; i < allMeas.size(); ++i)
+    {
+        const CaTblRangeMeasurement& m = allMeas[i];
+        const bool tof = (m.tier == CA_TBL_TIER_2P4 || m.tier == CA_TBL_TIER_UWB);
+        const bool staticAnchor = (m.sourceKind == CA_TBL_SRC_SURVEYED_GATEWAY || m.sourceKind == CA_TBL_SRC_FINDER);
+        if (!tof || !staticAnchor)
+        {
+            continue;
+        }
+        meas.push_back(m);
+        varM2.push_back(allVarM2[i]);
+        if (m.sourceKind == CA_TBL_SRC_FINDER)
+        {
+            if (!finderSeen)
+            {
+                finderSeen = true;
+                anc.push_back({m.anchorX, m.anchorY});
+            }
+            continue;
+        }
+        bool dup = false;
+        for (const auto& a : anc)
+        {
+            dup = dup || (std::fabs(a.first - m.anchorX) < 0.05 && std::fabs(a.second - m.anchorY) < 0.05);
+        }
+        if (!dup)
+        {
+            anc.push_back({m.anchorX, m.anchorY});
+        }
+    }
+    if (anc.size() < 3 || meas.size() < 3)
+    {
+        return false;
+    }
+    ++m_rsAttempts;
+    const size_t n = meas.size();
+    // chi^2_{0.99}(k), Wilson-Hilferty (z_0.99 = 2.3263), as the acquireReinit guard does for 0.999
+    auto sound = [&](double x, double y) {
+        double rss = 0.0;
+        bool within3 = true;
+        for (size_t i = 0; i < n; ++i)
+        {
+            const double e = meas[i].rangeM - std::hypot(x - meas[i].anchorX, y - meas[i].anchorY);
+            const double v = std::max(varM2[i], 1e-12);
+            rss += e * e / v;
+            within3 = within3 && (e * e <= 9.0 * v);
+        }
+        if (n == 3)
+        {
+            return within3;
+        }
+        const double k = static_cast<double>(n) - 2.0;
+        const double wh = 1.0 - 2.0 / (9.0 * k) + 2.3263 * std::sqrt(2.0 / (9.0 * k));
+        return std::isfinite(rss) && rss <= k * wh * wh * wh;
+    };
+    double fx = 0.0, fy = 0.0, rxx = 0.0, rxy = 0.0, ryy = 0.0;
+    if (!RawMultilaterationWeighted(meas, varM2, FltX(), FltY(), fx, fy, rxx, rxy, ryy) || !sound(fx, fy))
+    {
+        return false;
+    }
+    // mirror ambiguity: reflect across the line through the two anchors whose line passes closest to the solution, solve again
+    double bestD = std::numeric_limits<double>::infinity();
+    double lx = 0.0, ly = 0.0, ux = 0.0, uy = 0.0;
+    for (size_t i = 0; i < anc.size(); ++i)
+    {
+        for (size_t j = i + 1; j < anc.size(); ++j)
+        {
+            const double bx = anc[j].first - anc[i].first;
+            const double by = anc[j].second - anc[i].second;
+            const double bl = std::hypot(bx, by);
+            if (bl < 1.0)
+            {
+                continue;
+            }
+            const double dist = std::fabs((fx - anc[i].first) * by - (fy - anc[i].second) * bx) / bl;
+            if (dist < bestD)
+            {
+                bestD = dist;
+                lx = anc[i].first;
+                ly = anc[i].second;
+                ux = bx / bl;
+                uy = by / bl;
+            }
+        }
+    }
+    if (std::isfinite(bestD))
+    {
+        const double px = fx - lx;
+        const double py = fy - ly;
+        const double along = px * ux + py * uy;
+        const double rx = lx + 2.0 * along * ux - px; // reflection of (fx, fy)
+        const double ry = ly + 2.0 * along * uy - py;
+        double mx = 0.0, my = 0.0, mrxx = 0.0, mrxy = 0.0, mryy = 0.0;
+        if (RawMultilaterationWeighted(meas, varM2, rx, ry, mx, my, mrxx, mrxy, mryy) && sound(mx, my) &&
+            std::hypot(mx - fx, my - fy) > 25.0)
+        {
+            ++m_rsAmbiguous;
+            return false;
+        }
+    }
+    ++m_rsAccepted;
+    const double sxx = FltPxx() + rxx;
+    const double sxy = FltPxy() + rxy;
+    const double syy = FltPyy() + ryy;
+    const double det = sxx * syy - sxy * sxy;
+    if (!(det > 0.0) || !std::isfinite(det))
+    {
+        return false;
+    }
+    const double dx = fx - FltX();
+    const double dy = fy - FltY();
+    const double d2 = (syy * dx * dx - 2.0 * sxy * dx * dy + sxx * dy * dy) / det;
+    if (!(d2 > 9.21)) // chi^2_2(0.99)
+    {
+        return false;
+    }
+    m_ekf5.SetPositionCov(fx, fy, rxx, rxy, ryy); // position and its covariance; other states kept, cross terms zeroed, window cleared
+    m_rsRefractory = 5;
+    ++m_rsReseeds;
+    return true;
+}
+
 void
 CaTblPolicyConfig::ApplyV2Thresholds()
 {
@@ -2064,6 +2217,13 @@ CaTblPolicy::StepImpl(double dt,
         }
     }
     d.activeTier = m_tier;
+    if (m_config.caFilterReseed && m_rsRefractory > 0)
+    {
+        --m_rsRefractory; // RS-2: one cycle of the refractory period
+    }
+    // RS-2: "out of a coast" = the previous Step had fewer than 3 ranges (also true at the first Step).
+    const bool rsAfterCoast = m_rsPrevN < 3;
+    m_rsPrevN = measIn.size();
     d.nextTier = m_tier;
     // NW-4: a static arm is single-band by definition and ignores a query's hook.
     const bool hybridMode = (m_config.mode == CA_TBL_MODE_FULL ||
@@ -2596,6 +2756,14 @@ CaTblPolicy::StepImpl(double dt,
         }
     }
 
+    // RS-2 --caFilterReseed (CA modes only; FT is never touched). See TryCaFilterReseed. When it reseeds, this cycle's ranges are in
+    // the fix's covariance and are not applied again, exactly as for --acquireReinit above.
+    if (!acqReinitNow && m_config.caFilterReseed && !caseD && meas.size() >= 3 && rsAfterCoast &&
+        (m_config.mode == CA_TBL_MODE_FULL || m_config.mode == CA_TBL_MODE_NO_INTEGRITY) && TryCaFilterReseed(meas, varM2))
+    {
+        acqReinitNow = true;
+    }
+
     bool suspect = false;
     // Hoisted out of the MODE_FULL block: the recovery paths below need the raw fix
     // and its covariance, which were previously scoped to the test that produced
@@ -2910,13 +3078,51 @@ CaTblPolicy::StepImpl(double dt,
     {
         ++m_oracleDecisions;
     }
-    // TII-1 --benefitLambda: fixed_threshold's trigger becomes the predicted-benefit rule. Off (0) by default.
-    const bool benefitRule =
-        m_config.benefitLambda > 0.0 && m_config.mode == CA_TBL_MODE_FIXED_THRESHOLD && !oracle;
+    // TII-1 --benefitLambda: the trigger becomes the predicted-benefit rule. Off (0) by default. The simulator
+    // (--benefitArm) hands a non-zero lambda only to the arm(s) it selects: fixed_threshold by default, or
+    // ca_tbl_full / ca_tbl_no_integrity, whose PCS trigger and PCS de-escalation the rule then replaces.
+    // TP-1 --twoPhaseFlatUntilLock: FIXED_THRESHOLD's own hysteresis, as a per-node flag U on the same quantity (trigVar)
+    // and the same two config thresholds FT uses. While U is true the CA mode takes FT's branch below (same escalation,
+    // same sustained-health demotion) and the driver keeps the 868 MHz floor slot; the benefit rule, ZG-1 and ReachSigma
+    // (all inside the benefitRule block) are not run.
+    bool flatPhase = false;
+    if (m_config.twoPhaseFlatUntilLock &&
+        (m_config.mode == CA_TBL_MODE_FULL || m_config.mode == CA_TBL_MODE_NO_INTEGRITY))
+    {
+        const double tpLock = (m_config.twoPhaseLockLevelM2 > 0.0) ? m_config.twoPhaseLockLevelM2
+                                                                   : m_config.fixedVarThresholdM2 * 0.5;
+        const double tpReentry = (m_config.twoPhaseReentryM2 > 0.0) ? m_config.twoPhaseReentryM2
+                                                                     : m_config.fixedVarThresholdM2;
+        if (m_twoPhaseU)
+        {
+            // TP-2: the dwell counts COUNTED cycles only (this block sits after the coast return, as TP-1's counter does);
+            // a counted cycle above the lock level resets it. With the default dwell of 1 this is TP-1 exactly.
+            m_tpDwell = (trigVar <= tpLock) ? m_tpDwell + 1 : 0;
+            if (m_tpDwell >= std::max<uint32_t>(1, m_config.twoPhaseExitDwell))
+            {
+                m_twoPhaseU = false;
+                m_tpDwell = 0;
+                ++m_tpToFalse;
+            }
+        }
+        else if (trigVar > tpReentry)
+        {
+            m_twoPhaseU = true;
+            m_tpDwell = 0;
+        }
+        flatPhase = m_twoPhaseU;
+        ++m_tpCycles;
+        m_tpUncertain += flatPhase ? 1 : 0;
+    }
+    const bool benefitRule = m_config.benefitLambda > 0.0 && !flatPhase &&
+                             (m_config.mode == CA_TBL_MODE_FIXED_THRESHOLD || m_config.mode == CA_TBL_MODE_FULL ||
+                              m_config.mode == CA_TBL_MODE_NO_INTEGRITY) &&
+                             !oracle;
     auto benefitPerJ = [&](CaTblTier tier) -> double {
         const double cost = (tier == CA_TBL_TIER_UWB) ? m_config.benefitCostUwbJ : m_config.benefitCost2p4J;
         return cost > 0.0 ? BenefitTierGain(tier, meas) / cost : 0.0;
     };
+    bool zgWanted = false; // ZG-1: this cycle's wantEscalate came from the zero-gain rule
     if (benefitRule)
     {
         // 868 -> 2.4: under the dual base 2.4 GHz is ranged every cycle whatever the tier, so its marginal cost is
@@ -2926,21 +3132,39 @@ CaTblPolicy::StepImpl(double dt,
         if (m_tier == CA_TBL_TIER_868)
         {
             int32_t near2 = 0;
+            const double reach2p4 = ReachRadius2p4(); // RS-1 (the plain radius when the flag is off)
             for (size_t i = 0; i < meas.size(); ++i)
             {
-                if (meas[i].rangeM > 0.0 && meas[i].rangeM <= m_config.t2PredictRadiusM)
+                if (meas[i].rangeM > 0.0 && meas[i].rangeM <= reach2p4)
                 {
                     ++near2;
                 }
             }
             wantEscalate = near2 >= static_cast<int32_t>(std::max<uint32_t>(m_config.t2PredictMinAnchors, 1));
+            // ZG-1 --benefitZeroGainCheapest. "When nothing is worth buying, sit on the cheaper tier": the benefit-per-joule
+            // logic at zero gain. Escalate 868 -> 2.4 GHz when (a) the predicted gain of 2.4 GHz is zero, (b) the
+            // predicted gain of UWB is zero, and (c) this node's MEASURED mean per-cycle energy on active 2.4 GHz is below
+            // its measured mean on active 868 MHz. No fitted constant: the costs are the node's own (the driver feeds
+            // cumulative joules by active tier). WARM-UP: a tier's cost is unknown until it has kZgWarm = 10 sampled
+            // cycles (= 25 s at dt 2.5 s). The relative error of a mean of N cycles is cv / sqrt(N); 10 cycles give about
+            // a third of the per-cycle spread, which is assumed (not measured here) to be small against the ~25 % gap
+            // between 868 and 2.4 GHz cycles seen in the MIRROR traces (19.5 against 14-15.6 mJ). Unknown -> no
+            // escalation (the existing behaviour). Chosen before any run; not to be changed after one.
+            if (!wantEscalate && m_config.benefitZeroGainCheapest && m_zgN[CA_TBL_TIER_868] >= 10 && m_zgN[CA_TBL_TIER_2P4] >= 10 /* kZgWarm */ &&
+                m_zgSumJ[CA_TBL_TIER_2P4] / static_cast<double>(m_zgN[CA_TBL_TIER_2P4]) <
+                    m_zgSumJ[CA_TBL_TIER_868] / static_cast<double>(m_zgN[CA_TBL_TIER_868]) &&
+                BenefitTierGain(CA_TBL_TIER_2P4, meas) <= 0.0 && BenefitTierGain(CA_TBL_TIER_UWB, meas) <= 0.0)
+            {
+                wantEscalate = true;
+                zgWanted = true;
+            }
         }
         else if (m_tier == CA_TBL_TIER_2P4)
         {
             wantEscalate = benefitPerJ(CA_TBL_TIER_UWB) > m_config.benefitLambda;
         }
     }
-    else if (m_config.mode == CA_TBL_MODE_FIXED_THRESHOLD)
+    else if (m_config.mode == CA_TBL_MODE_FIXED_THRESHOLD || flatPhase)
     {
         // The literature baseline: a flat variance threshold, no confidence
         // model, no integrity check, no geometry term.
@@ -3311,6 +3535,10 @@ CaTblPolicy::StepImpl(double dt,
         }
         else if (m_tier < CA_TBL_TIER_UWB)
         {
+            if (zgWanted)
+            {
+                ++m_zgEsc; // ZG-1
+            }
             m_tier = TierAbove(m_tier);
             m_escalations++;
             d.escalated = true;
@@ -3334,7 +3562,7 @@ CaTblPolicy::StepImpl(double dt,
         // blind path above, when it stops delivering.
         const bool healthy = benefitRule
                                  ? (m_tier == CA_TBL_TIER_UWB && benefitPerJ(m_tier) < 0.5 * m_config.benefitLambda)
-                             : (m_config.mode == CA_TBL_MODE_FIXED_THRESHOLD)
+                             : (m_config.mode == CA_TBL_MODE_FIXED_THRESHOLD || flatPhase)
                                  ? (trigVar < m_config.fixedVarThresholdM2 * 0.5)
                                  : (!suspect && pcs > m_config.pcsThresholdDown[m_tier]);
         if (healthy)

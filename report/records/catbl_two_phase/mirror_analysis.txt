@@ -1,0 +1,84 @@
+# MIRROR-CATBL: DD 79 (--acquireMirrorTest) in the current preset and CA-TBL against the flat threshold
+
+Directory: /home/kushal/catbl_work/campaigns/mirror_catbl_2026-12-11
+Seeds: 3241-3260 (20); configurations A_cur, B_cur; --acquireMirrorTest=true everywhere; --lostModeInflate off (primary) and on (secondary).
+Source commit(s): d5bc7e45f.  Registered binary sha256 5f4fec75d1d27f9ecf914f1afe82232c68c602dca893959cecc9db20fdc85ddf.
+Bootstrap: B = 10000, numpy default_rng(20261004) re-seeded per interval; paired by seed; 95 % percentile interval.
+
+## Validity
+
+Problems: 0 (none)
+
+## Arm means
+
+| cfg | flag | arm | A(25 m) five | tag-0 frac errM>100 | E five-worker J | CEP95 tag 0 (m) | firings per run (all / tag 0) |
+|---|---|---|---|---|---|---|---|
+| A_cur | off | ca_tbl_full | 0.234 | 0.0158 | 12.65 | 53.3 | - |
+| A_cur | off | fixed_threshold | 0.249 | 0.0177 | 12.40 | 54.2 | - |
+| A_cur | off | static_2p4 | 0.189 | 0.0297 | 7.77 | 84.7 | - |
+| A_cur | on | ca_tbl_full | 0.225 | 0.0331 | 12.49 | 101.8 | 3.9 / 2.5 |
+| A_cur | on | fixed_threshold | 0.230 | 0.0894 | 12.38 | 425.7 | 10.3 / 6.2 |
+| A_cur | on | static_2p4 | 0.189 | 0.0306 | 7.77 | 78.8 | 2.6 / 2.6 |
+| B_cur | off | ca_tbl_full | 0.980 | 0.0005 | 8.87 | 4.3 | - |
+| B_cur | off | fixed_threshold | 0.978 | 0.0005 | 12.02 | 4.0 | - |
+| B_cur | off | static_2p4 | 0.977 | 0.0010 | 6.50 | 3.4 | - |
+| B_cur | on | ca_tbl_full | 0.979 | 0.0008 | 8.86 | 3.5 | 2.3 / 0.5 |
+| B_cur | on | fixed_threshold | 0.975 | 0.0006 | 11.74 | 4.5 | 10.8 / 1.6 |
+| B_cur | on | static_2p4 | 0.977 | 0.0010 | 6.48 | 3.5 | 2.0 / 0.3 |
+
+## PRIMARY (--lostModeInflate=false cells, the verdict): ca_tbl_full - fixed_threshold, paired by seed
+
+| cfg | n | dE (J) mean [95 % CI] | energy lower (upper bound < 0) | dA(25 m) five mean [95 % CI] | A margin met (lower bound > -0.01) |
+|---|---|---|---|---|---|
+| A_cur | 20 | 0.24 [0.03, 0.47] | False | -0.015 [-0.049, 0.020] | False |
+| B_cur | 20 | -3.15 [-3.27, -3.04] | True | 0.001 [-0.001, 0.003] | True |
+
+**VERDICT: DOES NOT BEAT** (energy is not lower with a CI upper bound below 0 in: A_cur).
+
+## SECONDARY (--lostModeInflate=true cells; same statistics; NOT part of the verdict): ca_tbl_full - fixed_threshold, paired by seed
+
+| cfg | n | dE (J) mean [95 % CI] | energy lower (upper bound < 0) | dA(25 m) five mean [95 % CI] | A margin met (lower bound > -0.01) |
+|---|---|---|---|---|---|
+| A_cur | 20 | 0.11 [-0.08, 0.30] | False | -0.006 [-0.043, 0.032] | False |
+| B_cur | 20 | -2.87 [-3.00, -2.75] | True | 0.004 [0.001, 0.007] | True |
+
+**SECONDARY (not the verdict) rule outcome: DOES NOT BEAT** (energy is not lower with a CI upper bound below 0 in: A_cur).
+
+## PREDICTIONS (lostModeInflate=false cells unless stated)
+
+| id | quantity | value | result |
+|---|---|---|---|
+| M1 | A_cur ca_tbl_full tag-0 mean fraction of cycles errM>100 (20 seeds) | 0.0158 [0.0022, 0.0366] | SUPPORTED (mean < 0.05) |
+| M2 | A_cur ca_tbl_full five-worker A(25 m) against BEN's 0.24 (cross-campaign, DESCRIPTIVE) | 0.234 [0.210, 0.262]; exceeds 0.24: False | DESCRIPTIVE |
+| M3 | DD79 line on every cell and arm, ca_tbl_full windows tested > 0 in every A_cur cell | missing 0, zero-window A_cur cells 4 | FALSIFIED |
+
+Stated expectation (written before any run): the A_cur energy difference ca_tbl_full - fixed_threshold (lostModeInflate=false) is POSITIVE or not below 0, so CA-TBL does not beat the flat threshold in A_cur. Observed dE = 0.24 [0.03, 0.47]: expectation HELD (held iff the CI upper bound is >= 0).
+
+## Descriptive: lostModeInflate=true minus false, every arm (the secondary switch on top of DD 79)
+
+| cfg | arm | dE (J) | dA(25 m) five | d tag-0 frac errM>100 |
+|---|---|---|---|---|
+| A_cur | ca_tbl_full | -0.16 [-0.30, -0.04] | -0.009 [-0.041, 0.022] | 0.0173 [-0.0047, 0.0449] |
+| A_cur | fixed_threshold | -0.02 [-0.11, 0.08] | -0.019 [-0.048, 0.009] | 0.0717 [0.0337, 0.1147] |
+| A_cur | static_2p4 | 0.00 [-0.02, 0.02] | 0.000 [-0.002, 0.002] | 0.0009 [-0.0085, 0.0110] |
+| B_cur | ca_tbl_full | -0.00 [-0.03, 0.02] | -0.001 [-0.002, 0.000] | 0.0003 [0.0000, 0.0008] |
+| B_cur | fixed_threshold | -0.29 [-0.33, -0.24] | -0.003 [-0.007, -0.001] | 0.0001 [0.0000, 0.0002] |
+| B_cur | static_2p4 | -0.02 [-0.03, -0.00] | -0.000 [-0.001, 0.000] | 0.0000 [0.0000, 0.0000] |
+
+### DD 79 reflections applied / windows tested, ca_tbl_full tag 0 (summed over seeds)
+
+| cell group | windows tested | reflections applied |
+|---|---|---|
+| A_cur_off | 142 | 2 |
+| A_cur_on | 123 | 0 |
+| B_cur_off | 0 | 0 |
+| B_cur_on | 0 | 0 |
+
+### 868 MHz skips by ca_tbl_full (TII-1: considered / skipped, all measured nodes), per cell group
+
+| cell group | cells with the line | total considered | total skipped | share |
+|---|---|---|---|---|
+| A_cur_off | 20/20 | 35811 | 15379 | 0.429 |
+| A_cur_on | 20/20 | 35689 | 15018 | 0.421 |
+| B_cur_off | 20/20 | 70895 | 70527 | 0.995 |
+| B_cur_on | 20/20 | 70861 | 70468 | 0.994 |

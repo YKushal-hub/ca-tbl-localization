@@ -1,0 +1,72 @@
+# LOST-CATBL: the lost-mode detector (--lostModeInflate) and CA-TBL against the flat threshold
+
+Directory: /home/kushal/catbl_work/campaigns/lost_catbl_2026-12-11
+Seeds: 3221-3240 (20); configurations A_cur, B_cur; flag OFF and ON.
+Source commit(s): b6ab531a8.  Registered binary sha256 5f4fec75d1d27f9ecf914f1afe82232c68c602dca893959cecc9db20fdc85ddf.
+Bootstrap: B = 10000, numpy default_rng(20261004) re-seeded per interval; paired by seed; 95 % percentile interval.
+
+## Validity
+
+Problems: 0 (none)
+
+## Arm means
+
+| cfg | flag | arm | A(25 m) five | tag-0 frac errM>100 | E five-worker J | CEP95 tag 0 (m) | firings per run (all / tag 0) |
+|---|---|---|---|---|---|---|---|
+| A_cur | off | ca_tbl_full | 0.240 | 0.2473 | 12.27 | 599.4 | - |
+| A_cur | off | fixed_threshold | 0.256 | 0.1018 | 11.91 | 215.0 | - |
+| A_cur | off | static_2p4 | 0.158 | 0.1923 | 7.41 | 244.7 | - |
+| A_cur | on | ca_tbl_full | 0.274 | 0.0693 | 12.24 | 233.2 | 7.8 / 6.5 |
+| A_cur | on | fixed_threshold | 0.269 | 0.1142 | 11.86 | 470.0 | 11.2 / 7.3 |
+| A_cur | on | static_2p4 | 0.192 | 0.0292 | 7.44 | 64.4 | 1.9 / 1.9 |
+| B_cur | off | ca_tbl_full | 0.980 | 0.0008 | 8.90 | 4.4 | - |
+| B_cur | off | fixed_threshold | 0.979 | 0.0008 | 12.09 | 4.2 | - |
+| B_cur | off | static_2p4 | 0.978 | 0.0010 | 6.45 | 4.3 | - |
+| B_cur | on | ca_tbl_full | 0.980 | 0.0008 | 8.88 | 4.3 | 1.2 / 0.3 |
+| B_cur | on | fixed_threshold | 0.969 | 0.0021 | 11.85 | 4.6 | 12.9 / 2.0 |
+| B_cur | on | static_2p4 | 0.977 | 0.0010 | 6.44 | 4.1 | 1.4 / 0.5 |
+
+## PRIMARY (flag-ON cells only): ca_tbl_full - fixed_threshold, paired by seed
+
+| cfg | n | dE (J) mean [95 % CI] | energy lower (upper bound < 0) | dA(25 m) five mean [95 % CI] | A margin met (lower bound > -0.01) |
+|---|---|---|---|---|---|
+| A_cur | 20 | 0.39 [0.12, 0.66] | False | 0.005 [-0.046, 0.057] | False |
+| B_cur | 20 | -2.97 [-3.17, -2.76] | True | 0.011 [0.005, 0.020] | True |
+
+**VERDICT: DOES NOT BEAT** (energy is not lower with a CI upper bound below 0 in: A_cur).
+
+## DETECTOR predictions (flag ON - OFF, paired by seed)
+
+| prediction | quantity | mean [95 % CI] | n | result |
+|---|---|---|---|---|
+| D1 | A_cur ca_tbl_full tag-0 fraction of cycles errM>100, dFrac | -0.1780 [-0.3508, -0.0233] | 20 | SUPPORTED (upper bound < 0) |
+| D2 | A_cur ca_tbl_full five-worker A(25 m), dA | 0.034 [-0.005, 0.083] | 20 | FALSIFIED (lower bound > 0) |
+| D3a | B_cur ca_tbl_full tag-0 firings per tag-0 cycle (ON, pooled) | 0.0005 | 20 | <= 0.01 |
+| D3b | B_cur ca_tbl_full five-worker A(25 m), dA | -0.000 [-0.000, -0.000] | 20 | CI inside +-0.01: True |
+| D3 | both D3a and D3b | | | SUPPORTED |
+
+### Descriptive: ON - OFF, every arm, both configurations (the flat arm shows whether the fix helps it as much)
+
+| cfg | arm | dE (J) | dA(25 m) five | d tag-0 frac errM>100 | d tag-0 A(25 m) |
+|---|---|---|---|---|---|
+| A_cur | ca_tbl_full | -0.03 [-0.18, 0.13] | 0.034 [-0.005, 0.083] | -0.1780 [-0.3508, -0.0233] | 0.175 [0.020, 0.348] |
+| A_cur | fixed_threshold | -0.06 [-0.16, 0.03] | 0.012 [-0.034, 0.065] | 0.0124 [-0.1092, 0.1153] | -0.044 [-0.151, 0.083] |
+| A_cur | static_2p4 | 0.03 [-0.01, 0.07] | 0.035 [0.006, 0.070] | -0.1631 [-0.3284, -0.0261] | 0.173 [0.028, 0.351] |
+| B_cur | ca_tbl_full | -0.02 [-0.05, 0.01] | -0.000 [-0.000, -0.000] | 0.0000 [0.0000, 0.0000] | 0.000 [0.000, 0.000] |
+| B_cur | fixed_threshold | -0.24 [-0.33, -0.16] | -0.010 [-0.019, -0.004] | 0.0012 [0.0000, 0.0033] | -0.002 [-0.004, -0.000] |
+| B_cur | static_2p4 | -0.01 [-0.02, 0.00] | -0.000 [-0.001, 0.001] | 0.0000 [0.0000, 0.0000] | 0.000 [-0.000, 0.000] |
+
+### Difference in differences, A_cur: (ca_tbl_full ON - OFF) - (fixed_threshold ON - OFF), descriptive
+
+- tag-0 frac errM>100: -0.1904 [-0.3410, -0.0578] (n = 20)
+- five-worker A(25 m): 0.022 [-0.039, 0.083] (n = 20)
+- energy J: 0.03 [-0.11, 0.17] (n = 20)
+
+### 868 MHz skips by ca_tbl_full (TII-1: considered / skipped, all measured nodes), per cell group
+
+| cell group | cells with the line | total considered | total skipped | share |
+|---|---|---|---|---|
+| A_cur_off | 20/20 | 35571 | 16362 | 0.460 |
+| A_cur_on | 20/20 | 35279 | 16798 | 0.476 |
+| B_cur_off | 20/20 | 70741 | 70383 | 0.995 |
+| B_cur_on | 20/20 | 70789 | 70420 | 0.995 |

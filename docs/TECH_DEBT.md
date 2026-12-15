@@ -5060,3 +5060,14 @@ SNR), not on a fixed fade depth. Changing it is an engine change and moves every
 reaches a decision (CAMPAIGN). Whether any campaign's decisions read `pllLocked` (they run ULTRA_FAST) was not
 checked.
 
+
+## T. The two-phase line's flags (2026-12-15)
+
+### T.1 `--twoPhase*`, `--subjDeadPoll*` and `--caFilterReseed` do not validate their values — RECORDED
+
+`--twoPhaseExitDwell` is a `uint32_t` read with no range check: `0` is accepted (and behaves as 1, a single counted cycle), `-3` wraps to 4294967293 (the rule then
+never lets U go false). `--twoPhaseLockLevelM2` and `--twoPhaseReentryM2` accept negative values and a lock level above the re-entry level (U then flips on
+every cycle that lies between them); `--subjDeadPollVeto` and `--subjDeadPollVetoProbeEvery` likewise (probe-every 0 never probes, which `ca_tbl_zerogain_test` pins as
+a defined behaviour). Probed on 2026-12-15 at seed 7, 20 s: every one of these runs exits 0 without a message. The registered runs (REG-B, REG-C) use only valid
+values, so no result is affected. G199 (`scripts/two_phase_gate.sh`) therefore cannot check that a bogus value is refused, and says so in a NOTE line rather than
+passing a check it did not make. Fixing it is a flag-validation change in `scratch/ca_tbl_causal_sim.cc`, out of scope for the merge that recorded it.
