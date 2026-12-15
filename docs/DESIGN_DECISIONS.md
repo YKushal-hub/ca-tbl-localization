@@ -1607,3 +1607,115 @@ exits 1 with `FATAL: --benefitArm=... must be one of: fixed_threshold, ca_tbl, b
 - **Not in the preset.** No row in `kSpecProfile`, so no preset run changes. Any claim that the benefit rule helps or hurts `ca_tbl_full` needs a registered campaign (pre-registration, several seeds, the Pareto
   arms), as TII-1 itself had (PARETO-1/2).
 - **Gate.** G198 runs V0-V3 and negative fixtures (`scripts/benefit_arm_gate_selftest.sh`). The byte-identity checks need a reference binary (`BENEFIT_ARM_REF`); without one the gate says NOT RUN for them.
+
+## 83. `--benefitZeroGainCheapest` (ZG-1; default false; 2026-12-11)
+
+**Status: not adopted as a stand-alone result (campaign verdict TRADES); registered as a component of W7, W8 and W14.**
+BEN, LOST and MIRROR all found CA-TBL costing more energy than the flat threshold on A_cur (+0.16, +0.39, +0.24 J). The traced cause: CA's unreachable subjects were held on active 868 MHz
+(63.6% of the time against FT's 20.0%), because the benefit rule's only 868 -> 2.4 GHz trigger needs three ranges within the 2.4 GHz radius. ZG-1 lets a node on 868 MHz escalate to 2.4 GHz when the
+predicted gain of 2.4 GHz and of UWB is zero and its MEASURED mean per-cycle energy on active 2.4 GHz is below that on active 868 MHz (each from at least 10 cycles).
+- **What it does.** One extra escalation reason inside the benefit-rule block of `ca-tbl-policy.cc`, on the arms `--benefitArm` selects, only with `--benefitLambda > 0`. Nothing else reads it.
+- **Default off, byte-identical.** The campaign's own check Z4 compared `fixed_threshold` and `static_2p4` OFF against ON: 4560 comparisons, 0 differing. G199's N1r sets the flag off explicitly and compares 110
+  files against the REG-B binary: identical.
+- **Registered result (ZEROGAIN-CATBL, seeds 3261-3280, `report/ZEROGAIN_CATBL_RESULT.md`): TRADES.** A_cur dE -0.63 J [-0.83, -0.45], dA5 -0.027 [-0.063, +0.007] (margin not met); B_cur dE -3.21 J,
+  dA5 -0.001. The flag moved subjects' 868 occupancy from 0.636 to 0.278 and saved 1.13 J on A_cur, at the price of switches per subject 39.4 -> 84.8.
+- **Not in the preset.** It is on in every W7/W8/W14 command line (`scripts/reg_b/runone.py`, `scripts/reg_c/runone.py`), where the two-phase gate (DD 88) keeps it out of phase 1.
+- **Gate.** G199 (off identity). The mechanism's own campaign checks are in `scripts/zerogain_catbl_analyse.py`.
+
+## 84. `--benefitSkipKeepLift`, `--benefitReachSigma`, `--benefitReachSigmaEscOnly` (KL-1, RS-1, RS-1b; default false; 2026-12-11)
+
+**Status: components of the registered W8 and W14 systems (REG-B, REG-C); no stand-alone claim.** With ZG-1 they make W7, the pilot-G system (dev seeds 9036-9055: A_cur dA5 -0.0097, dE -0.301 J; B_cur dA5 -0.0010, dE -1.521 J;
+dev evidence, not registered).
+- **KL-1 `--benefitSkipKeepLift`.** With `--benefitSkip868`, no 868 MHz slot skip on a cycle where the active tier gave under three ranges and the last 868 MHz anchor set would lift the distinct-anchor union to three.
+- **RS-1 `--benefitReachSigma`.** Under the benefit rule the 868 -> 2.4 GHz reach test and the 2.4 GHz candidate test use the radius `t2PredictRadiusM + 2.45 sigma_pos`.
+- **`--benefitReachSigmaEscOnly`.** Only the escalation anchor count uses the widened radius, so the zero-gain rule's gain <= 0 test is unaffected (RS-1 had widened both and vetoed ZG-1 for unreachable nodes). Its help text
+  calls it "RS-2"; that label collides with `--caFilterReseed` (DD 90). In the repo's reports "RS-2" means the reseed.
+- **Default off, byte-identical** (G199 N1r, explicit off, 110 files against the REG-B binary).
+- **Result.** None of the three is claimed alone; REG-B and REG-C test the systems that include them.
+
+## 85. `--worldJitterM`, `--worldJitterKey` (WJ-1; default 0; 2026-12-11)
+
+**Status: measurement design, not a mechanism.** Every worker's start position is shifted by a uniform offset in +-J m per axis, keyed on (seed, key, worker) only (a `std::mt19937_64` seeded with
+`seed*0x9E3779B97F4A7C15 + key*0xD1B54A32D192ED03 + 0x57A1`, plus a worker term), so both arms see the same shifted world. Dev jitter study D found CA and FT outcomes uncorrelated across keys,
+so pairing by seed does not cancel the lottery; averaging over 10 keys (J = 3 m) is how REG-B (50 keys) and REG-C (10 keys) estimate a seed's mean. Default 0 is byte-identical (G199 N1r). A key is a distinct world:
+keys 1, 11, 50, 51 gave four different traces (REG-B prereg).
+
+## 86. `--lostModeInflate` (LOST-1; default false; 2026-12-11)
+
+**Status: not adopted (campaign verdict DOES NOT BEAT); recorded as a negative result.** Every ekf5 filter counts, over its last 10 ungated range updates, those with NIS above chi^2_1(0.99) = 6.635; at three it re-opens
+the position covariance to the acquisition prior, keeps the estimate, clears the window smoother and waits 10 updates. BEN-CATBL had found a filter lost for a whole run (traceSigma 5-50 m^2, errM above 1 km).
+- **Default off, byte-identical** (G199 N1r).
+- **Registered result (LOST-CATBL, seeds 3221-3240, `report/LOST_CATBL_RESULT.md`): DOES NOT BEAT.** Flag on: A_cur dE +0.39 J [+0.12, +0.66], dA5 +0.005 [-0.046, +0.057]; B_cur dE -2.97 J, dA5 +0.011. The detector helps tag 0's
+  tail on CA (errM > 100 m: 0.247 -> 0.069) but not energy.
+- Not in the preset; every later command line sets `--lostModeInflate=false`.
+
+## 87. Diagnostic outputs: `--floorLog`, `--nisLog`, `--shadowFloorVeto`, `--shadowFinderContact` (default false; 2026-12-11 to 2026-12-14)
+
+**Status: diagnostic only. They change no decision, draw or other output.**
+- `--floorLog` writes `floorlog_<arm>_seed<N>.csv`: per measured node-cycle the 868 MHz floor slot's state, anchor counts and whether the cycle produced a fix.
+- `--nisLog` writes `nis_<arm>_seed<N>.csv`: one row per tag-0 filter update with the innovation, its variance and the NIS (`--imuFilter=ekf5` only).
+- `--shadowFloorVeto` writes `shadowveto_<arm>_seed<N>.csv`: per node-cycle the ranges the 868 floor and the active tier delivered, and whether a floor-first veto predicate would have held. It measured the regret of a veto that was
+  then built as DV-1 (DD 91).
+- `--shadowFinderContact` writes `shadowfinder_<arm>_seed<N>.csv`: per subject-cycle the distance to the nearest finder and gateway, finder counts within each tier's nominal reach, and per tier the polls, heard, blocked, unanswered
+  and delivered finder and gateway ranges. S7 (`diag_A/reportS7.md`, non-repo): on A_cur the nearest finder is never closer than 1856 m (median 4647 m), no finder is ever within 900 m (2.4 GHz) or 30 m (UWB), 72% of missed
+  in-reach contacts are 868 duty-cap skips; realistic dA5 of a finder-contact rule about +0.001, hard ceiling +0.022. No rule was built.
+- **Byte-identity.** G199 N1r (flags off explicit, 110 files against the REG-B binary) and N4 (shadow flags on: every non-shadow file identical, four non-empty shadow files present). For `--shadowFinderContact` also 60 s
+  A_cur and B_cur, FT and W8, flag on against off, on 2026-12-14.
+- **Gate.** G199.
+
+## 88. `--twoPhaseFlatUntilLock` (TP-1; default false; 2026-12-13)
+
+**Status: REGISTERED POSITIVE (REG-B, B_cur).** CA-TBL behaves exactly like `fixed_threshold` until a node's filter has locked, and only then runs its own rules.
+- **Why.** Pilot G/H/I showed CA's early decisions in an unlocked state (before the filter locks, tr(P) is large, ranges are few) change the trajectory and re-roll the lock lottery: CA lost cycles to FT on A_cur (class (i): CA on a
+  lower tier just before FT locks, -39.8 of -34.8 cycles per run) and lagged at start-up on B_cur. Most of the saving lives after lock (64% of B_cur's saving is staying on 2.4 GHz after lock, not the skip).
+- **What it does.** A per-node uncertainty flag U, true at start. While U is true the CA arm takes `fixed_threshold`'s branch (same escalation, same sustained-health demotion) and the driver keeps the 868 MHz floor slot; the benefit rule,
+  ZG-1 and ReachSigma are not run. U goes false when tr(P) <= L = 0.5 x the FT threshold (6 m^2) and true again when tr(P) > R = the FT threshold (12 m^2): FT's own hysteresis, on the same quantity. The test runs only on COUNTED
+  cycles, those that reach the tier decision (`nAnchors >= 3` or `nAnchors == 1`); coast cycles and two-range cycles are not counted (`ca-tbl-policy.cc`, the block after the coast return).
+- **Default off, byte-identical.** The flag-off binary equals the pre-change build on 60 s runs (seed 3199, three arms; REG-B prereg), and G199 N1r/N2 show it again.
+- **Registered result (REG-B, `report/REG_B_RESULT.md`; seeds 3281-3300, keys 1-50, B_cur, W8 = W7 + TP-1; prereg 3a1d65292, result 14faf1f1c).** Headline as fixed in advance: R1 (mdA_s >= -0.0025) passes on all 20 seeds with the energy
+  rule on all 20; R2 20 of 20; strict R0 10 of 20. dE -1.453 J [-1.540, -1.365]; worst seed mdE_s -1.060 J; worst mdA_s -0.00089. Claim: cheaper on every seed and within 0.0025 of FT on every seed; NOT more accurate on every seed.
+- **A_cur (dev evidence, pilot J seeds 9056-9075, not registered).** W8 is FT for 96% of node-cycles and saves -0.035 J, dA5 -0.0002; the whole spread comes from the 73% of keys in which tag 0 leaves phase 1 (C1, `diag_A/reportQ.md`).
+  TP-2 (DD 89) removes it. Mechanism, diagrams and the A_cur/B_cur contrast: `Architecture.md` sections 2.3 and 9.2.
+- **Gate.** G199 (the fixture suite `ca_tbl_zerogain_test` carries the TP-1 cases: phase 1 equals FT, exit, re-entry).
+
+## 89. `--twoPhaseLockLevelM2`, `--twoPhaseReentryM2`, `--twoPhaseExitDwell` (TP-2; defaults 0, 0, 1 = TP-1 exactly; 2026-12-14)
+
+**Status: REGISTERED POSITIVE (REG-C: B_cur cheaper on every seed within 0.0025 of FT, A_cur identical to FT).** The system W14 = W8 + `--twoPhaseLockLevelM2=3 --twoPhaseReentryM2=6 --twoPhaseExitDwell=10`.
+- **Why.** REG-B's strict R0 held on only 10 of 20 seeds: a single tag-0 phase-1 exit re-rolls the run. On A_cur the exits are brief dips of tr(P) under L, and each re-rolls subjects through the MAC mesh coupling; on B_cur locks are sustained.
+- **What it does.** U leaves phase 1 only after D consecutive counted cycles at tr(P) <= L (L = `twoPhaseLockLevelM2`, 0 = 0.5 x the FT threshold), and returns above R (`twoPhaseReentryM2`, 0 = the FT threshold). A counted cycle above L resets
+  the dwell. With D = 1 and L, R at their defaults the rule is TP-1 exactly. Registered values: L = 3, R = 6, D = 10 (m^2). Needs `--twoPhaseFlatUntilLock=true`; without it the knobs change nothing (G199 N2).
+- **Default off, byte-identical.** 60 s A_cur and B_cur, FT and W8 flags, flags off: every file identical to the REG-B binary (2026-12-14, `diag_A/sv`); G199 N1r/N2 now.
+- **Registered result (REG-C, `report/REG_C_RESULT.md`; prereg fb8988642, result 4e3f2706d; seeds 3301-3320, keys 1-10).**
+  - B_cur: R1 on all 20 seeds with the energy rule on all 20 (the pre-registered headline); R2 20 of 20; strict R0 16 of 20 (the four failures are 1-4 cycles of 36,000: seeds 3301, 3304, 3307, 3314). dE -1.301 J [-1.416, -1.191]; worst
+    mdE_s -0.915 J (seed 3319); dA5 +0.00004; 186 of 200 keys exactly 0, key SD 0.00043 (REG-B W8: about 0.02).
+  - A_cur: identical to FT on 200 of 200 runs: E, A5 and every trace column of all five nodes. No saving, by construction.
+  - Dev evidence (seeds 9116-9125, K = 10, not registered): B_cur dE -1.300 J, R0 10/10, dA5 exactly 0 on 99 of 100 keys; A_cur 100/100 identical.
+- **Why A_cur cannot do better.** Phase 1 is 96-100% of A_cur node-cycles. Any change to what tag 0 does (or what a subject polls) re-rolls the subjects through the `meshLinks=all` coupling (neighbour tables, relays, refused receptions to sleeping
+  nodes), and the subject lock lottery has a key SD of about 0.1 in dA5. Every attempt to save energy on top of the tie lost accuracy: DV-1 (DD 91), tag-0 UWB futility (below). Radio-neutral levers are 1-5% of energy and the large part would game
+  the metric (`diag_A/reportR.md`); the brute-force K to settle a zero true effect at SD 0.10 is about 10,475 keys per seed (419,000 runs). `ANALYSIS_REPORT.md` section 7e (non-repo) and `report/CATBL_TWO_PHASE_RESULTS.md`.
+- **Negative result recorded: W13, `--uwbFutilityCycles=3` on tag 0 on top of TP-2** (existing DD 46 flag, 6 keys, seed 9116): tag 0 first differs at cycle 8 and all 24 subject traces diverge 13-27 cycles later through the mesh; per-key dE
+  +0.2 to +0.5 J, dA5 -0.185 to +0.231. Not pursued.
+- **Gate.** G199 T1/T2: at 300 s on A_cur W14 equals FT in all 58 csv/json files, and W8 does not (52 of 58 differ).
+
+## 90. `--caFilterReseed` (RS-2; default false; 2026-12-13, corrected 2026-12-14)
+
+**Status: NOT ADOPTED; negative result recorded.** CA arms only. On a cycle with at least three ranges from three distinct anchors, a weighted multilateration from the filter's estimate; accepted if it passes the chi^2 99% residual test and a mirror-ambiguity
+test; if the filter disagrees with it (Mahalanobis^2 under P_filter + P_fix > 9.21), the position is reseeded to the fix, with a five-cycle refractory period. The motive: FT's lost cycles are largely filter-limited (reportM: B_cur 70% of lost cycles
+have at least three ranges; a fresh multilateration is within 25 m on 94% of those).
+- **As first built (W9, pilot M2, seeds 9076-9095, dev):** destructive: A_cur dA5 -0.0901, B_cur dA5 -0.2318 (0 of 20 strict wins in both). Cause (reportN): the fix used every range including 868 MHz RSSI ranges (median sigma about 1.3 km),
+  45% of reseeds hit a filter already within 25 m and 81% of those were pushed off.
+- **Corrected (86fc5dcc8):** only 2.4 GHz and UWB ToF ranges to static anchors, at least three distinct sites. Check (three seeds per config, K = 1): harmless but it fired once in 30 worker-runs, and that one hurt; the recoverable gain is under 1 cycle per
+  worker-run against the 3.4 the strict rule needs. Most lost cycles have fewer than three static sites in range, so no fix exists to reseed from.
+- **Default off, byte-identical** (G199 N1r). Not in any registered system.
+- **Gate.** G199 (off identity; the fixture suite has the reseed cases).
+
+## 91. `--subjDeadPollVeto`, `--subjDeadPollVetoAfterFix`, `--subjDeadPollVetoProbeEvery` (DV-1; defaults 0, false, 4; 2026-12-14)
+
+**Status: NOT ADOPTED; negative result recorded.** A CA subject skips its 2.4 GHz / UWB poll (a real skip: the radio still listens for CAD, no exchange is made and none is billed) when its previous N polls on the active tier gave no
+static-anchor range and its last floor poll gave none; every M-th eligible cycle is a probe. Tag 0 is excluded. Motive: on A_cur FT 57.2% of tag 0's energy (9.12 J of 15.95 J) is dead polls, an active tier >= 2.4 GHz that delivered no range (reportQ, Q1). The "ghost poll" variant (billing suppressed for an
+exchange that still happens) was rejected as energy-accounting fraud: any skip must be a real skip.
+- **Result (pilot Q, seeds 9116-9125, K = 10, A_cur, dev evidence not registered; `pilot_Q/reportQ2.md`).** On top of TP-2 (W10: N = 2) dE -0.131 J, dA5 -0.0261 [-0.0488, -0.0025], R0/R1/R2 on 3 of 10 seeds; dA5 exactly 0 on only 4 of 100 keys.
+  Gentler variants: W11 (after first fix, M = 4) dE -0.119 J, dA5 -0.0307; W12 (N = 4, M = 2) dE -0.061 J, dA5 -0.0137. No variant preserves trajectories: the vetoed polls include the rare lock-enabling ranges.
+  On B_cur DV-1 added nothing (W10 -1.336 J against W14 -1.300 J, key SD 0.0015 against 0.00008).
+- **Default off, byte-identical.** 60 s A_cur and B_cur, FT and W8 flags: identical to the REG-B binary (2026-12-14); with N = 2 and the new knobs at default identical to the d02650250 build; G199 N1r and N3.
+- **Gate.** G199 (off identity, N3 sub-knobs inert); fixtures in `ca_tbl_zerogain_test` (DV-1 N, first-fix hold, M).
