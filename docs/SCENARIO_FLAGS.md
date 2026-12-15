@@ -1,35 +1,35 @@
 # Scenario flags — `ca_tbl_causal_sim`
 
-**Regenerated 2026-11-22.** It lists 410 flags. §3 was generated from the binary built from
+**Regenerated 2026-12-15** (rows added for the two-phase line, DD 83-91; the earlier regeneration was 2026-11-22). It lists 430 flags. §3 was generated from the binary built from
 the merge of `work/2026-11-21-collapse` into `main` (`c8fa4a14`) on `work/2026-11-22-multiworker`, by `tools/regen_flags.py`. First snapshot
 2026-09-30 from `ff4f8bb`. **Rows have changed since, on 2026-09-30, 2026-10-01 and 2026-10-02, and §3 was regenerated
 for each change.** Row numbers below are as of the latest regeneration:
 
-- `--relaySlots` (row 314 of §3, and its §1 row): its default moved from `false` to
+- `--relaySlots` (row 334 of §3, and its §1 row): its default moved from `false` to
   `auto`.
-- `--edgeDownlinkTier` (row 282 of §3, and its §1 row): added with its default, `fix`
+- `--edgeDownlinkTier` (row 302 of §3, and its §1 row): added with its default, `fix`
   (M.10). Every row after it moved down one.
-- `--uwbNlosModel` (row 325 of §3, and its §1 row): added with its default, `legacy`
+- `--uwbNlosModel` (row 345 of §3, and its §1 row): added with its default, `legacy`
   (M.2, `report/PREREG_UWB_NLOS.md`). Every row after it moved down one.
 - `--pcsThrUp868`, `--pcsThrUp2p4`, `--pcsThrDown2p4`, `--pcsThrUpUwb`, `--pcsThrDownUwb`
   (rows 120–124 of §3, and their §1 row): added with the default `nan`, "not given"
   (`docs/SPEC_CONFORMANCE_PLAN.md` DC-6). Every row after them moved down five.
-- `--suspectPcsFactor` (row 181 of §3, and its §1 row): added with the default `nan`,
+- `--suspectPcsFactor` (row 199 of §3, and its §1 row): added with the default `nan`,
   "not given" (DC-7). Every row after it moved down one.
-- `--integrityNlosFromScore` (row 324 of §3, and its §1 row): added with the default
+- `--integrityNlosFromScore` (row 344 of §3, and its §1 row): added with the default
   `false` (DC-8). Every row after it moved down one.
-- `--entryVelocity` (row 323 of §3, and its §1 row): added with the default `false`
+- `--entryVelocity` (row 343 of §3, and its §1 row): added with the default `false`
   (DC-10). Every row after it moved down one.
-- `--queryTierBinding` (row 405 of §3, and its §1 row): added with an empty default,
+- `--queryTierBinding` (row 425 of §3, and its §1 row): added with an empty default,
   which ns-3 prints with no bracket and which means `first` (NW-3). Every row after it
   moved down one.
-- `--handshakeFixes` (row 404 of §3, and its §1 row): added with the default `false`
+- `--handshakeFixes` (row 424 of §3, and its §1 row): added with the default `false`
   (MC-1). Every row after it moved down one.
-- `--triggeredUpdates` (row 402 of §3, and its §1 row): added with the default `false`
+- `--triggeredUpdates` (row 422 of §3, and its §1 row): added with the default `false`
   (MC-2). Every row after it moved down one.
-- `--triggeredUpdateK` (row 403 of §3, and its §1 row): added with the default `1`
+- `--triggeredUpdateK` (row 423 of §3, and its §1 row): added with the default `1`
   (MC-2). Every row after it moved down one.
-- `--edgeUplinkRanges` (row 388 of §3, and its §1 row): added with the default `false`
+- `--edgeUplinkRanges` (row 408 of §3, and its §1 row): added with the default `false`
   (SY-1). Every row after it moved down one.
 - `--sf868`, `--bw868`, `--sf2p4`, `--bw2p4` (rows 196–199 of §3, and their §1 row): added with the
   default 0, "not given" (SY-3). Every row after them moved down four.
@@ -38,21 +38,21 @@ for each change.** Row numbers below are as of the latest regeneration:
 - `--gwLayout`, `--gwLayoutFrac`, `--gwClusterRadiusM`, `--gwStarArms`, `--gwStarSpacingM`,
   `--gwLayoutFile` (rows 131–136 of §3, and their §1 row): added with the defaults
   `legacy`, `0.9`, `300`, `3`, `1500` and empty (MS-2). Every row after them moved down six.
-- `--sparseInStep` (row 386 of §3, and its §1 row): added with the default `false`
+- `--sparseInStep` (row 406 of §3, and its §1 row): added with the default `false`
   (DC-11). Every row after it moved down one.
-- `--imuPredict` (row 360 of §3, and its §1 row): added with the default `false`
+- `--imuPredict` (row 380 of §3, and its §1 row): added with the default `false`
   (DC-1). Every row after it moved down one.
-- `--caseD` (row 359 of §3, and its §1 row): added with the default `false` (DC-4).
+- `--caseD` (row 379 of §3, and its §1 row): added with the default `false` (DC-4).
   Every row after it moved down one.
-- `--entryPrediction` (row 345 of §3, and its §1 row): added with the default `false`
+- `--entryPrediction` (row 365 of §3, and its §1 row): added with the default `false`
   (DC-13). Every row after it moved down one.
-- `--imuWitnessSource` (row 344 of §3, and its §1 row): added with an empty default,
+- `--imuWitnessSource` (row 364 of §3, and its §1 row): added with an empty default,
   which means `shs` (DC-9). Every row after it moved down one.
-- `--meshLinks` (row 343 of §3, and its §1 row): added with an empty default, which
+- `--meshLinks` (row 363 of §3, and its §1 row): added with an empty default, which
   means `star` (NW-0). Every row after it moved down one.
-- `--measuredSubjects` (row 338 of §3, and its §1 row): added with the default `1`
+- `--measuredSubjects` (row 358 of §3, and its §1 row): added with the default `1`
   (MS-1). Every row after it moved down one.
-- `--finderTasking` (row 339 of §3, and its §1 row): added with an empty default,
+- `--finderTasking` (row 359 of §3, and its §1 row): added with an empty default,
   which means `tag0` (MS-1). Every row after it moved down one.
 - `--reversePathHop` (row 33 of §3, and its §1 row): added with the default `false`
   (NW-8). Every row after it moved down one.
@@ -64,7 +64,7 @@ for each change.** Row numbers below are as of the latest regeneration:
   added with the default `false` (NW-4, NW-5). Every row after them moved down three.
 - `--arbSlotHoldS` and `--gossipQueue` (rows 68–69 of §3, and their §1 row): added with the
   defaults `10` and `false` (NW-6). Every row after them moved down two.
-- `--hopProvenance` (row 148 of §3, and its §1 row): added with the default `false` (NW-1).
+- `--hopProvenance` (row 166 of §3, and its §1 row): added with the default `false` (NW-1).
   Every row after it moved down one.
 - `--sessionOverMesh`, `--sessionStalenessS`, `--sessionTimeoutS` (rows 37 and 42–43 of §3, and their §1 row):
   added with the defaults `false`, `120` and `600` (TA-1a). Every row after them moved down three.
@@ -74,63 +74,63 @@ for each change.** Row numbers below are as of the latest regeneration:
   defaults `false` and `2` (TA-1b). Every row after them moved down two.
 - `--requesterEscalation` (row 41 of §3, and its §1 row): added with the default `false`
   (TA-2). Every row after it moved down one.
-- `--hopVarianceTerms` (row 149 of §3, and its §1 row): added with the default `false`
+- `--hopVarianceTerms` (row 167 of §3, and its §1 row): added with the default `false`
   (NW-1 step 3). Every row after it moved down one.
 - `--fixRoutingSubjects`, `--routeAlpha`, `--routeBeta`, `--routeGamma`, `--routeSlack` (rows 61 and 64–67 of §3, and their §1 row): added
   with the defaults `false`, `1`, `1`, `1` and `1` (NW-2). Every row after them moved down five.
-- `--caseCRelative` (row 152 of §3, and its §1 row): added with the default `false` (DC-3).
+- `--caseCRelative` (row 170 of §3, and its §1 row): added with the default `false` (DC-3).
   Every row after it moved down one.
-- `--specProfile` (row 151 of §3, and its §1 row): added with the default `false` (P6).
+- `--specProfile` (row 169 of §3, and its §1 row): added with the default `false` (P6).
   Every row after it moved down one.
-- `--radioBasis` (row 326 of §3, and its §1 row): added with the default `sx` (SY-2).
+- `--radioBasis` (row 346 of §3, and its §1 row): added with the default `sx` (SY-2).
   Every row after it moved down one.
-- `--subjectRelayChain` (row 147 of §3, and its §1 row): added with the default `false`
+- `--subjectRelayChain` (row 165 of §3, and its §1 row): added with the default `false`
   (N.3, N.15). Every row after it moved down one.
 - `--fuseFloorActive` (row 48 of §3, and its §1 row): added with the default `false`
   (N.14). Every row after it moved down one.
 - `--finderRequesterEscalation` (row 46 of §3, and its §1 row): added with the default `false`
   (TA-1b). Every row after it moved down one.
-- `--subjectEdgeUplink` (row 387 of §3, and its §1 row): added with the default `false`
+- `--subjectEdgeUplink` (row 407 of §3, and its §1 row): added with the default `false`
   (row 55, N.3). Every row after it moved down one.
-- `--subjectTriggeredUpdates` (row 401 of §3, and its §1 row): added with the default `false`
+- `--subjectTriggeredUpdates` (row 421 of §3, and its §1 row): added with the default `false`
   (row 55, N.3). Every row after it moved down one.
-- `--subjectBatteryDeplete` (row 400 of §3, and its §1 row): added with the default `false`
+- `--subjectBatteryDeplete` (row 420 of §3, and its §1 row): added with the default `false`
   (row 55, N.3). Every row after it moved down one.
-- `--subjectFinderPseudoAnchor` (row 399 of §3, and its §1 row): added with the default `false`
+- `--subjectFinderPseudoAnchor` (row 419 of §3, and its §1 row): added with the default `false`
   (N.21). Every row after it moved down one.
-- `--finderPseudoAnchorStrict` (row 398 of §3, and its §1 row): added with the default `false`
+- `--finderPseudoAnchorStrict` (row 418 of §3, and its §1 row): added with the default `false`
   (N.21). Every row after it moved down one.
-- `--silenceStopsRelay` (row 397 of §3, and its §1 row): added with the default `false`
+- `--silenceStopsRelay` (row 417 of §3, and its §1 row): added with the default `false`
   (N.1). Every row after it moved down one.
-- `--deadBatteryNoDraw` (row 389 of §3, and its §1 row): added with the default `false`
+- `--deadBatteryNoDraw` (row 409 of §3, and its §1 row): added with the default `false`
   (N.20). Every row after it moved down one.
-- `--digestVizOutputs` (row 274 of §3, and its §1 row): added with the default `false`
+- `--digestVizOutputs` (row 294 of §3, and its §1 row): added with the default `false`
   (M.4). Every row after it moved down one.
-- `--halfDuplex` (row 393 of §3, and its §1 row): added with the default `0`
+- `--halfDuplex` (row 413 of §3, and its §1 row): added with the default `0`
   (N.6). Every row after it moved down one.
-- `--reportRecedingPushes` (row 275 of §3, and its §1 row): added with the default `false`
+- `--reportRecedingPushes` (row 295 of §3, and its §1 row): added with the default `false`
   (M.9). Every row after it moved down one.
-- `--stampBinaryHash` (row 271 of §3, and its §1 row): added with the default `false`
+- `--stampBinaryHash` (row 291 of §3, and its §1 row): added with the default `false`
   (M.3). Every row after it moved down one.
-- `--subjectTier1Tdoa` (row 392 of §3, and its §1 row): added with the default `false`
+- `--subjectTier1Tdoa` (row 412 of §3, and its §1 row): added with the default `false`
   (row 55, MS-1 step 2). Every row after it moved down one.
-- `--subjectNlosClassifier` (row 391 of §3, and its §1 row): added with the default `false`
+- `--subjectNlosClassifier` (row 411 of §3, and its §1 row): added with the default `false`
   (row 55, MS-1 step 2). Every row after it moved down one.
-- `--subjectIntegrityWitness` (row 390 of §3, and its §1 row): added with the default `false`
+- `--subjectIntegrityWitness` (row 410 of §3, and its §1 row): added with the default `false`
   (row 55, MS-1 step 2). Every row after it moved down one.
-- `--toaTable` (row 273 of §3, and its §1 row): added with the default `false`
+- `--toaTable` (row 293 of §3, and its §1 row): added with the default `false`
   (MAC §2). Every row after it moved down one.
 - `--requestOverMesh` (row 47 of §3, and its §1 row): added with the default `false`
   (N.10, register row 52). Every row after it moved down one.
-- `--stampBuildCommit` (row 272 of §3, and its §1 row): added with the default `false`
+- `--stampBuildCommit` (row 292 of §3, and its §1 row): added with the default `false`
   (M.3). Every row after it moved down one.
-- `--collisionBothLost` (row 395 of §3, and its §1 row): added with the default `false`
+- `--collisionBothLost` (row 415 of §3, and its §1 row): added with the default `false`
   (N.22). Every row after it moved down one.
-- `--halfDuplexChip` (row 396 of §3, and its §1 row): added with the default `false`
+- `--halfDuplexChip` (row 416 of §3, and its §1 row): added with the default `false`
   (N.6, per chip). Every row after it moved down one.
 - `--fuseFloorShort` (row 49 of §3, and its §1 row): added with the default `false`
   (N.14, FUSE-02). Every row after it moved down one.
-- `--reportAirtime` (row 394 of §3, and its §1 row): added with the default `false`
+- `--reportAirtime` (row 414 of §3, and its §1 row): added with the default `false`
   (MAC §2, Transport §7). Every row after it moved down one.
 - `--pcsTerm1Inverse` (row 74 of §3, and its §1 row): added with the default `false`
   (register row 17). Every row after it moved down one.
@@ -141,8 +141,8 @@ for each change.** Row numbers below are as of the latest regeneration:
 - `--unknownStart` (row 118 of §3, and its §1 row): added with the default `false` (S2-C). Every row after it moved down one.
 - `--traceSubjectConsistency` (row 119 of §3, and its §1 row): added with the default `false` (S2-C). Every row after it moved down one.
 - `--measVarScale` (row 120 of §3, and its §1 row): added with the default `1` (S2-C). Every row after it moved down one.
-- `--nlosRSource` (row 131 of §3, and its §1 row): added with the default `operative` (S2-C). Every row after it moved down one.
-- `--acquireMinAnchors` (row 143 of §3, and its §1 row): added with the default `0` (S2-C). Every row after it moved down one.
+- `--nlosRSource` (row 149 of §3, and its §1 row): added with the default `operative` (S2-C). Every row after it moved down one.
+- `--acquireMinAnchors` (row 161 of §3, and its §1 row): added with the default `0` (S2-C). Every row after it moved down one.
 `--imuFilter` (row 313 of §3, and its §1 row): added 2026-10-17 with its default, `cv` (TECH_DEBT N.28).
 `--ekf5Robust` (row 314 of §3, and its §1 row): added 2026-10-18 with its default, `0` (TECH_DEBT N.33).
 `--imuStrideSigmaPct` (row 316 of §3, and its §1 row): added 2026-10-18 with its default, `0`.
@@ -160,10 +160,10 @@ Added 2026-10-20 and 2026-10-21, each default off (its §3 help text gives the w
 - `--subjectEnergyBuckets`, `--caseAPreFuse`, `--anchorPairCad`, `--subjectMobilityFromRange`, `--relayRoundInSlice`
   (G166).
 - `--oracleTrigger` (row 121 of §3, and its §1 row): added with the default `false` (ORACLE-ESC). Every row after it moved down one.
-- `--tdoaToaScale` (row 319 of §3, and its §1 row): added with the default `1` (TDOA-TIMING). Every row after it moved down one.
-- `--sparseRangeGeometry` (row 357 of §3, and its §1 row): added 2026-11-24 with its default, `false` (DD 54, G184).
-- `--sharedDuty868` (row 356 of §3, and its §1 row): added 2026-11-24 with its default, `false` (DD 56, G185).
-- `--peerSplitCi` (row 347 of §3, and its §1 row): added 2026-11-24 with its default, `false` (DD 57, G186).
+- `--tdoaToaScale` (row 339 of §3, and its §1 row): added with the default `1` (TDOA-TIMING). Every row after it moved down one.
+- `--sparseRangeGeometry` (row 377 of §3, and its §1 row): added 2026-11-24 with its default, `false` (DD 54, G184).
+- `--sharedDuty868` (row 376 of §3, and its §1 row): added 2026-11-24 with its default, `false` (DD 56, G185).
+- `--peerSplitCi` (row 367 of §3, and its §1 row): added 2026-11-24 with its default, `false` (DD 57, G186).
 - DD 67 (2026-11-26): `--sharedDuty868Finders`, `--tdoaHeightCorrect`, `--tdoaRubbleDelay` are set to true by `--specProfile` (their own defaults stay false).
 - `--acquireParticleCount` (uint32, default 2000): added 2026-11-26 (DD 70).
 - `--sigmaShadow` (bool, default `false`): added 2026-11-26 (DD 75, G190). DD 77 (2026-11-27): set to true by `--specProfile`; acts only under `--collapse` (preset or explicit).
@@ -171,16 +171,36 @@ Added 2026-10-20 and 2026-10-21, each default off (its §3 help text gives the w
   2026-11-25, all `false` (DD 59, 60, 62, 63).
 `--finderDigestBothLora` (row 137 of §3): added 2026-11-27 with its default, `false` (DD 78, G192). DD 80 (2026-11-27): set to true by `--specProfile`; acts only without `--collapse` (preset or explicit).
 `--acquireMirrorTest` (row 58 of §3): added 2026-11-27 with its default, `false` (DD 79; registered as MIRROR-1).
+- `--benefitArm` (row 123 of §3, and its §1 row): added with the default fixed_threshold (DD 82). Every row after it moved down one.
+- `--benefitZeroGainCheapest` (row 134 of §3, and its §1 row): added with the default false (DD 83). Every row after it moved down one.
+- `--benefitSkipKeepLift` (row 131 of §3, and its §1 row): added with the default false (DD 84). Every row after it moved down one.
+- `--benefitReachSigma` (row 129 of §3, and its §1 row): added with the default false (DD 84). Every row after it moved down one.
+- `--benefitReachSigmaEscOnly` (row 130 of §3, and its §1 row): added with the default false (DD 84). Every row after it moved down one.
+- `--worldJitterM` (row 132 of §3, and its §1 row): added with the default 0 (DD 85 (WJ-1)). Every row after it moved down one.
+- `--worldJitterKey` (row 133 of §3, and its §1 row): added with the default 0 (DD 85 (WJ-1)). Every row after it moved down one.
+- `--lostModeInflate` (row 143 of §3, and its §1 row): added with the default false (DD 86). Every row after it moved down one.
+- `--nisLog` (row 145 of §3, and its §1 row): added with the default false (DD 87). Every row after it moved down one.
+- `--floorLog` (row 144 of §3, and its §1 row): added with the default false (DD 87). Every row after it moved down one.
+- `--twoPhaseFlatUntilLock` (row 136 of §3, and its §1 row): added with the default false (DD 88 (TP-1)). Every row after it moved down one.
+- `--twoPhaseLockLevelM2` (row 137 of §3, and its §1 row): added with the default 0 (DD 89 (TP-2)). Every row after it moved down one.
+- `--twoPhaseReentryM2` (row 138 of §3, and its §1 row): added with the default 0 (DD 89 (TP-2)). Every row after it moved down one.
+- `--twoPhaseExitDwell` (row 139 of §3, and its §1 row): added with the default 1 (DD 89 (TP-2)). Every row after it moved down one.
+- `--caFilterReseed` (row 135 of §3, and its §1 row): added with the default false (DD 90 (RS-2)). Every row after it moved down one.
+- `--subjDeadPollVeto` (row 142 of §3, and its §1 row): added with the default 0 (DD 91 (DV-1)). Every row after it moved down one.
+- `--subjDeadPollVetoAfterFix` (row 140 of §3, and its §1 row): added with the default false (DD 91 (DV-1)). Every row after it moved down one.
+- `--subjDeadPollVetoProbeEvery` (row 141 of §3, and its §1 row): added with the default 4 (DD 91 (DV-1)). Every row after it moved down one.
+- `--shadowFloorVeto` (row 236 of §3, and its §1 row): added with the default false (DD 87). Every row after it moved down one.
+- `--shadowFinderContact` (row 237 of §3, and its §1 row): added with the default false (DD 87). Every row after it moved down one.
 
 A fresh `--PrintHelp` differs from the `ff4f8bb` one in those rows only, and adds the
-112 names. Three flags changed meaning without changing their printed default, and §1
+132 names. Three flags changed meaning without changing their printed default, and §1
 says how: `--pcsForm` gained the value `calibrated`, `--pcsW1..3` take 0, and
 `--suspectRecovery` gained the value `downweight`.
 
 **Why this file exists.** No tracked document listed the scenario's flags.
 `HANDOFF_2026_09_09.md` §8 asked for `--gwArcDeg`, `--gwArcCentreDeg`, `--trailDeviateSide`
 and `--searchLaunchAtS` to get "a line in whichever document lists scenario flags", and
-there was no such document. Those four are rows 223, 230, 266 and 301 of §3.
+there was no such document. Those four are rows 243, 250, 286 and 321 of §3.
 
 **It is a snapshot, not the ground truth.** `RULES.md` §8 puts the ground truth in the
 `cmd.AddValue` block of `scratch/ca_tbl_causal_sim.cc` and in the `run_id.txt` sidecars.
@@ -324,6 +344,26 @@ precondition missing.
 | `--sharedDuty868Finders` (+ `--dutyReport868Finders`) | bool (bool) | `false` (`false`) | added 2026-11-25 | DD 60: one 868 MHz ledger per searcher's device. G188. |
 | `--tdoaHeightCorrect` | bool | `false` | added 2026-11-25 | DD 62: arrival stamps corrected for the mast height before the 2-D solve. G189. |
 | `--tdoaRubbleDelay` | bool | `false` | added 2026-11-25 | DD 63 (World): arrival stamps carry the rubble delay under `--collapse`. G189. |
+| `--benefitArm` | string | `fixed_threshold` | added 2026-12-11 | DD 82: which arm(s) the predicted-benefit rule drives. G198. |
+| `--benefitZeroGainCheapest` | bool | `false` | added 2026-12-11 | DD 83: a zero-gain 868 -> 2.4 GHz escalation sits on the measured cheaper tier. ZEROGAIN-CATBL (TRADES). G199. |
+| `--benefitSkipKeepLift` | bool | `false` | added 2026-12-11 | DD 84: the 868 slot skip keeps the lift term. Part of W7. G199. |
+| `--benefitReachSigma` | bool | `false` | added 2026-12-11 | DD 84: the benefit rule's reach count uses each range's own sigma. Part of W7. G199. |
+| `--benefitReachSigmaEscOnly` | bool | `false` | added 2026-12-11 | DD 84: with `--benefitReachSigma`, only the 868 -> 2.4 GHz escalation count uses it. Part of W7. G199. |
+| `--worldJitterM` | double | `0` | added 2026-12-11 | DD 85 (WJ-1): start-position jitter of every worker, uniform in +-J m, keyed on (seed, key, worker), identical in every arm. G199. |
+| `--worldJitterKey` | uint | `0` | added 2026-12-11 | DD 85 (WJ-1): the key of `--worldJitterM`. G199. |
+| `--lostModeInflate` | bool | `false` | added 2026-12-11 | DD 86: sign-test lost-mode detector in the ekf5 filter. LOST-CATBL (DOES NOT BEAT). G199. |
+| `--nisLog` | bool | `false` | added 2026-12-11 | DD 87: per-update innovation log for tag 0 (diagnostic, writes a file). G199. |
+| `--floorLog` | bool | `false` | added 2026-12-11 | DD 87: the 868 MHz floor slot's state per measured node-cycle (diagnostic, writes a file). G199. |
+| `--twoPhaseFlatUntilLock` | bool | `false` | added 2026-12-13 | DD 88 (TP-1): per-node uncertainty flag U; while U the node runs fixed_threshold's escalation. REG-B. G199. |
+| `--twoPhaseLockLevelM2` | double | `0` | added 2026-12-14 | DD 89 (TP-2): U goes false at tr(P) <= this (0 = 0.5 x the FT threshold). REG-C uses 3. G199. |
+| `--twoPhaseReentryM2` | double | `0` | added 2026-12-14 | DD 89 (TP-2): U goes true at tr(P) > this (0 = the FT threshold). REG-C uses 6. G199. |
+| `--twoPhaseExitDwell` | uint | `1` | added 2026-12-14 | DD 89 (TP-2): consecutive counted cycles at or below the lock level before U goes false (1 = TP-1). REG-C uses 10. G199. |
+| `--caFilterReseed` | bool | `false` | added 2026-12-13 | DD 90 (RS-2): CA arms reseed the filter from a sound multilateration. Not adopted (pilot M2). G199. |
+| `--subjDeadPollVeto` | uint | `0` | added 2026-12-14 | DD 91 (DV-1): a CA subject skips its active-tier poll after this many dead polls and a silent floor (0 = off). Not adopted. G199. |
+| `--subjDeadPollVetoAfterFix` | bool | `false` | added 2026-12-14 | DD 91 (DV-1): the veto may act only after the subject's first fix. Not adopted. G199. |
+| `--subjDeadPollVetoProbeEvery` | uint | `4` | added 2026-12-14 | DD 91 (DV-1): probe on every M-th eligible cycle. Not adopted. G199. |
+| `--shadowFloorVeto` | bool | `false` | added 2026-12-14 | DD 87: log-only record of what a floor-first veto would have done (writes shadowveto_*.csv). G199. |
+| `--shadowFinderContact` | bool | `false` | added 2026-12-14 | DD 87: log-only per-subject-cycle finder and gateway geometry and poll outcome (writes shadowfinder_*.csv). G199. |
 
 ## 2. Help text corrected, default unchanged
 
@@ -473,292 +513,311 @@ prints it.
 | 120 | `--measVarScale` | `1` |
 | 121 | `--oracleTrigger` | `false` |
 | 122 | `--benefitLambda` | `0` |
-| 123 | `--benefitCost868J` | `0.015` |
-| 124 | `--benefitCost2p4J` | `0.03` |
-| 125 | `--benefitCostUwbJ` | `0.5` |
-| 126 | `--benefitSkip868` | `false` |
-| 127 | `--benefitSkip868Min3` | `false` |
-| 128 | `--benefitNisInflate` | `false` |
-| 129 | `--benefitHeartbeat868N` | `0` |
-| 130 | `--benefitSkipNisMax` | `0` |
-| 130a | `--benefitArm` | `fixed_threshold` |
-| 131 | `--nlosRSource` | `operative` |
-| 132 | `--acquireReinit` | `false` |
-| 133 | `--c2bEscalation` | `false` |
-| 134 | `--rangeReplyPosition` | `false` |
-| 135 | `--finderLkpFirst` | `false` |
-| 136 | `--finderSweepFromDispatch` | `false` |
-| 137 | `--finderDigestOnArmTier` | `false` |
-| 138 | `--finderDigestBothLora` | `false` |
-| 139 | `--acquireSideOfRoad` | `false` |
-| 140 | `--acquireParticles` | `false` |
-| 141 | `--acquireParticleCount` | `2000` |
-| 142 | `--rangeBiasStates` | `false` |
-| 143 | `--acquireMinAnchors` | `0` |
-| 144 | `--dualBaseRelayTier` | `false` |
-| 145 | `--subjectPreciseOnly` | `false` |
-| 146 | `--tdoaInnovationGate` | `false` |
-| 147 | `--subjectRelayChain` | `false` |
-| 148 | `--hopProvenance` | `false` |
-| 149 | `--hopVarianceTerms` | `false` |
-| 150 | `--fixRoutingSubjects` | `false` |
-| 151 | `--specProfile` | `false` |
-| 152 | `--caseCRelative` | `false` |
-| 153 | `--routeAlpha` | `1` |
-| 154 | `--routeBeta` | `1` |
-| 155 | `--routeGamma` | `1` |
-| 156 | `--routeSlack` | `1` |
-| 157 | `--arbSlotHoldS` | `10` |
-| 158 | `--gossipQueue` | `false` |
-| 159 | `--identityQueryManifests` | (empty) |
-| 160 | `--imuIdeal` | `false` |
-| 161 | `--imuFusion` | `false` |
-| 162 | `--shsTrustedFixK` | `0` |
-| 163 | `--maxTurnRate` | `0` |
-| 164 | `--subjectKeepOutM` | `0` |
-| 165 | `--uwbTriad` | `10` |
-| 166 | `--t2Triad` | `150` |
-| 167 | `--uwbAnchors` | `5` |
-| 168 | `--t2Anchors` | `3` |
-| 169 | `--speed` | `1.2` |
-| 170 | `--dwell` | `90` |
-| 171 | `--vegWide` | `3` |
-| 172 | `--vegFacility` | `255` |
-| 173 | `--beacon868` | `10` |
-| 174 | `--beacon2p4` | `2` |
-| 175 | `--beaconUwb` | `2` |
-| 176 | `--nbrTtlMult` | `3` |
-| 177 | `--fastDemote` | `off` |
-| 178 | `--suspectRecovery` | `none` |
-| 179 | `--suspectInflateFactor` | `4` |
-| 180 | `--suspectRecoveryN` | `5` |
-| 181 | `--suspectPcsFactor` | `nan` |
-| 182 | `--escalationRequiresEvidence` | `true` |
-| 183 | `--escalationRequiresEvidenceT2` | `false` |
-| 184 | `--t2PredictRadius` | `156` |
-| 185 | `--t2PredictMinAnchors` | `3` |
-| 186 | `--uwbEvidenceFromNeighbours` | `false` |
-| 187 | `--mahalUseR` | `false` |
-| 188 | `--gwGrid` | `3` |
-| 189 | `--multiStepDemote` | `off` |
-| 190 | `--demoteStalenessS` | `60` |
-| 191 | `--searchDuty` | `1` |
-| 192 | `--arms` | `all` |
-| 193 | `--injectRangeBias` | `0` |
-| 194 | `--injectFaultAnchors` | `0` |
-| 195 | `--injectBiasFraction` | `0` |
-| 196 | `--floorOnDemand` | `false` |
-| 197 | `--floorSkipK` | `1` |
-| 198 | `--floorHeartbeatN` | `0` |
-| 199 | `--fixedVarThreshold` | `-1` |
-| 200 | `--pcsSigmaTargetM` | `-1` |
-| 201 | `--deferEscalationOnDutyLimit` | `true` |
-| 202 | `--arbitrateDutyBudget` | `true` |
-| 203 | `--pcsForm` | `legacy` |
-| 204 | `--pcsW1` | `-1` |
-| 205 | `--pcsW2` | `-1` |
-| 206 | `--pcsW3` | `-1` |
-| 207 | `--pcsGateFloor` | `-1` |
-| 208 | `--pcsHysteresisBand` | `-1` |
-| 209 | `--pcsThrUp868` | `nan` |
-| 210 | `--pcsThrUp2p4` | `nan` |
-| 211 | `--pcsThrDown2p4` | `nan` |
-| 212 | `--pcsThrUpUwb` | `nan` |
-| 213 | `--pcsThrDownUwb` | `nan` |
-| 214 | `--nDeescalate` | `0` |
-| 215 | `--sendHandshakeFrames` | `false` |
-| 216 | `--foliageDepthClamp` | `false` |
-| 217 | `--rngKeyed` | `false` |
-| 218 | `--rngKeyedProbeExtraTx` | `false` |
-| 219 | `--rangeHeightCorrect` | `false` |
-| 220 | `--terrainPerTierFreq` | `false` |
-| 221 | `--intraCycleHandshakeDefer` | `false` |
-| 222 | `--gwRidge` | `false` |
-| 223 | `--gwArcDeg` | `360` |
-| 224 | `--gwLayout` | `legacy` |
-| 225 | `--gwLayoutFrac` | `0.9` |
-| 226 | `--gwClusterRadiusM` | `300` |
-| 227 | `--gwStarArms` | `3` |
-| 228 | `--gwStarSpacingM` | `1500` |
-| 229 | `--gwLayoutFile` | (empty) |
-| 230 | `--gwArcCentreDeg` | `90` |
-| 231 | `--collapse` | `false` |
-| 232 | `--collapseFootX` | `nan` |
-| 233 | `--collapseFootY` | `nan` |
-| 234 | `--collapsePileH` | `nan` |
-| 235 | `--collapseDepthMin` | `nan` |
-| 236 | `--collapseDepthMax` | `nan` |
-| 237 | `--collapseBracket` | `central` |
-| 238 | `--collapseField` | `false` |
-| 239 | `--collapseFieldVictims` | `0` |
-| 240 | `--collapseGridStep` | `nan` |
-| 241 | `--collapseHoldHeights` | (empty) |
-| 242 | `--collapseStations` | `0` |
-| 243 | `--collapseStationR` | `nan` |
-| 244 | `--collapseStationH` | `nan` |
-| 245 | `--collapseSlots` | `0` |
-| 246 | `--collapseSlotS` | `nan` |
-| 247 | `--collapseGpsSigmaH` | `nan` |
-| 248 | `--collapseGpsSigmaV` | `nan` |
-| 249 | `--collapseLocalSigma` | `nan` |
-| 250 | `--interferenceFrameKey` | `true` |
-| 251 | `--uwbFutilityCycles` | `0` |
-| 252 | `--uwbFutilityBackoffS` | `60` |
-| 253 | `--uwbFutilityLoneMaxBackoffS` | `0` |
-| 254 | `--loneStay868` | `false` |
-| 255 | `--relayChainK` | `0` |
-| 256 | `--stillSlowCycle` | `0` |
-| 257 | `--tofRubbleCorrect` | `false` |
-| 258 | `--finderFrameSolve` | `false` |
-| 259 | `--collapseDepthSolve` | `false` |
-| 260 | `--sigmaShadow` | `false` |
-| 261 | `--phase0Timing` | `false` |
-| 262 | `--collapsePointLinksM` | `0` |
-| 263 | `--collapseRubbleOff` | `false` |
-| 264 | `--collapseNominalHeights` | `false` |
-| 265 | `--incidentRandom` | `false` |
-| 266 | `--trailDeviateSide` | `-1` |
-| 267 | `--gwRidgeY` | `0.55` |
-| 268 | `--trailDeviateAtS` | `0` |
-| 269 | `--trailStopAfterS` | `0` |
-| 270 | `--vizTablePeriodS` | `0` |
-| 271 | `--stampBinaryHash` | `false` |
-| 272 | `--stampBuildCommit` | `false` |
-| 273 | `--toaTable` | `false` |
-| 274 | `--digestVizOutputs` | `false` |
-| 275 | `--reportRecedingPushes` | `false` |
-| 276 | `--vizEvents` | `false` |
-| 277 | `--uwbCoverageIncludesFinders` | `false` |
-| 278 | `--finderDispersal` | `0` |
-| 279 | `--processNoiseStdPos` | `1` |
-| 280 | `--processNoiseStdVel` | `0.5` |
-| 281 | `--gatewayEdgeServer` | `true` |
-| 282 | `--edgeDownlinkTier` | `fix` |
-| 283 | `--tier1ChargeReplies` | `true` |
-| 284 | `--bidirectionalDigest` | `false` |
-| 285 | `--finderPosSigma` | `0` |
-| 286 | `--finderPseudoAnchor` | `false` |
-| 287 | `--hopProvenanceForm` | `0` |
-| 288 | `--hopPenalty` | `0` |
-| 289 | `--imuCrossCheck` | `false` |
-| 290 | `--imuDriftMps` | `0.15` |
-| 291 | `--imuConsistencyK` | `3` |
-| 292 | `--imuSigmaFloorM` | `5` |
-| 293 | `--corroborationCheck` | `false` |
-| 294 | `--corroborationK` | `3` |
-| 295 | `--corroborationRangeSigmaM` | `30` |
-| 296 | `--finderDigestSummary` | `false` |
-| 297 | `--gatewayDigestPeriodS` | `0` |
-| 298 | `--finderDigestPeriodS` | `30` |
-| 299 | `--finderSpeed` | `-1` |
-| 300 | `--searchLaunchOnLoss` | `0` |
-| 301 | `--searchLaunchAtS` | `0` |
-| 302 | `--searchLaunchSigmaM` | `0` |
-| 303 | `--finderStaleSteerBound` | `0` |
-| 304 | `--finderMode` | `1` |
-| 305 | `--nFinders` | `0` |
-| 306 | `--nGateways` | `0` |
-| 307 | `--gwRingFrac` | `0.6` |
-| 308 | `--topology` | `0` |
-| 309 | `--sitingMode` | `0` |
-| 310 | `--relayedRanging` | `false` |
-| 311 | `--maxRelayDepth` | `1` |
-| 312 | `--relayVarBudget` | `0` |
-| 313 | `--relayChain` | `false` |
-| 314 | `--relaySlots` | `auto` |
-| 315 | `--fixRouting` | `false` |
-| 316 | `--fixRoutingConfidence` | `false` |
-| 317 | `--tier1Tdoa` | `false` |
-| 318 | `--tdoaPpsSigmaNs` | `20` |
-| 319 | `--tdoaToaScale` | `1` |
-| 320 | `--nlosClassifier` | `false` |
-| 321 | `--pcsNlosClassifier` | `false` |
-| 322 | `--nlosScoreThreshold` | `0.5` |
-| 323 | `--entryVelocity` | `false` |
-| 324 | `--integrityNlosFromScore` | `false` |
-| 325 | `--uwbNlosModel` | `legacy` |
-| 326 | `--radioBasis` | `sx` |
-| 327 | `--sf868` | `0` |
-| 328 | `--bw868` | `0` |
-| 329 | `--sf2p4` | `0` |
-| 330 | `--bw2p4` | `0` |
-| 331 | `--t2SensitivityRowKHz` | `0` |
-| 332 | `--relayTier` | `1` |
-| 333 | `--nTags` | `1` |
-| 334 | `--identityQueryPeriodS` | `0` |
-| 335 | `--identityQueryTarget` | `2` |
-| 336 | `--injectTxPowerDropDb` | `0` |
-| 337 | `--injectAntennaLossDb` | `0` |
-| 338 | `--measuredSubjects` | `1` |
-| 339 | `--finderTasking` | (empty) |
-| 340 | `--beaconCarriesEntry` | `false` |
-| 341 | `--digestOwnFirst` | `false` |
-| 342 | `--finderStaleSearch` | `false` |
-| 343 | `--meshLinks` | (empty) |
-| 344 | `--imuWitnessSource` | (empty) |
-| 345 | `--entryPrediction` | `false` |
-| 346 | `--subjectMobilityFromRange` | `false` |
-| 347 | `--peerSplitCi` | `false` |
-| 348 | `--tdoaHeightCorrect` | `false` |
-| 349 | `--tdoaRubbleDelay` | `false` |
-| 350 | `--dutyReport868Finders` | `false` |
-| 351 | `--sharedDuty868Finders` | `false` |
-| 352 | `--dutyReport868` | `false` |
-| 353 | `--dutyCountCarry` | `true` |
-| 354 | `--dutyRangeShare` | `0.5` |
-| 355 | `--traceSubjectRanges` | `false` |
-| 356 | `--sharedDuty868` | `false` |
-| 357 | `--sparseRangeGeometry` | `false` |
-| 358 | `--caseAPreFuse` | `false` |
-| 359 | `--caseD` | `false` |
-| 360 | `--imuPredict` | `false` |
-| 361 | `--imuFilter` | `cv` |
-| 362 | `--ekf5Robust` | `0` |
-| 363 | `--imuGyroBiasSigmaDps` | `0` |
-| 364 | `--imuStrideSigmaPct` | `0` |
-| 365 | `--imuMagSigmaDeg` | `0` |
-| 366 | `--reacquireSigmaM` | `0` |
-| 367 | `--ekf5WindowThetaWalk` | `false` |
-| 368 | `--ekf5CoarsePosOnly` | `false` |
-| 369 | `--ekf5StateBounds` | `0` |
-| 370 | `--ekf5RelayGate` | `false` |
-| 371 | `--ekf5Iterate` | `0` |
-| 372 | `--relayRoundInSlice` | `false` |
-| 373 | `--anchorPairCad` | `false` |
-| 374 | `--subjectEnergyBuckets` | `false` |
-| 375 | `--uwbMode` | `legacy` |
-| 376 | `--tier1ExtraLossDb` | `0` |
-| 377 | `--uwbSensitivityDbm` | `nan` |
-| 378 | `--iqOverloadOnly` | `false` |
-| 379 | `--pcsByteScale` | `1` |
-| 380 | `--ekf5Window` | `0` |
-| 381 | `--ekf5WindowMin` | `8` |
-| 382 | `--ekf5IterateTolM` | `0.01` |
-| 383 | `--ekf5FinderConsider` | `false` |
-| 384 | `--imuMagGmSigmaDeg` | `3` |
-| 385 | `--imuMagGmTauS` | `120` |
-| 386 | `--sparseInStep` | `false` |
-| 387 | `--subjectEdgeUplink` | `false` |
-| 388 | `--edgeUplinkRanges` | `false` |
-| 389 | `--deadBatteryNoDraw` | `false` |
-| 390 | `--subjectIntegrityWitness` | `false` |
-| 391 | `--subjectNlosClassifier` | `false` |
-| 392 | `--subjectTier1Tdoa` | `false` |
-| 393 | `--halfDuplex` | `0` |
-| 394 | `--reportAirtime` | `false` |
-| 395 | `--collisionBothLost` | `false` |
-| 396 | `--halfDuplexChip` | `false` |
-| 397 | `--silenceStopsRelay` | `false` |
-| 398 | `--finderPseudoAnchorStrict` | `false` |
-| 399 | `--subjectFinderPseudoAnchor` | `false` |
-| 400 | `--subjectBatteryDeplete` | `false` |
-| 401 | `--subjectTriggeredUpdates` | `false` |
-| 402 | `--triggeredUpdates` | `false` |
-| 403 | `--triggeredUpdateK` | `1` |
-| 404 | `--handshakeFixes` | `false` |
-| 405 | `--queryTierBinding` | (empty) |
-| 406 | `--uwbArbitration` | `false` |
-| 407 | `--arbBatteryCapJ` | `1000` |
-| 408 | `--anchorGrantGossipS` | `0` |
-| 409 | `--suspectForcesEscalation` | `true` |
-| 410 | `--nlosSource` | `legacy` |
+| 123 | `--benefitArm` | `fixed_threshold` |
+| 124 | `--benefitCost868J` | `0.015` |
+| 125 | `--benefitCost2p4J` | `0.03` |
+| 126 | `--benefitCostUwbJ` | `0.5` |
+| 127 | `--benefitSkip868` | `false` |
+| 128 | `--benefitSkip868Min3` | `false` |
+| 129 | `--benefitReachSigma` | `false` |
+| 130 | `--benefitReachSigmaEscOnly` | `false` |
+| 131 | `--benefitSkipKeepLift` | `false` |
+| 132 | `--worldJitterM` | `0` |
+| 133 | `--worldJitterKey` | `0` |
+| 134 | `--benefitZeroGainCheapest` | `false` |
+| 135 | `--caFilterReseed` | `false` |
+| 136 | `--twoPhaseFlatUntilLock` | `false` |
+| 137 | `--twoPhaseLockLevelM2` | `0` |
+| 138 | `--twoPhaseReentryM2` | `0` |
+| 139 | `--twoPhaseExitDwell` | `1` |
+| 140 | `--subjDeadPollVetoAfterFix` | `false` |
+| 141 | `--subjDeadPollVetoProbeEvery` | `4` |
+| 142 | `--subjDeadPollVeto` | `0` |
+| 143 | `--lostModeInflate` | `false` |
+| 144 | `--floorLog` | `false` |
+| 145 | `--nisLog` | `false` |
+| 146 | `--benefitNisInflate` | `false` |
+| 147 | `--benefitHeartbeat868N` | `0` |
+| 148 | `--benefitSkipNisMax` | `0` |
+| 149 | `--nlosRSource` | `operative` |
+| 150 | `--acquireReinit` | `false` |
+| 151 | `--c2bEscalation` | `false` |
+| 152 | `--rangeReplyPosition` | `false` |
+| 153 | `--finderLkpFirst` | `false` |
+| 154 | `--finderSweepFromDispatch` | `false` |
+| 155 | `--finderDigestOnArmTier` | `false` |
+| 156 | `--finderDigestBothLora` | `false` |
+| 157 | `--acquireSideOfRoad` | `false` |
+| 158 | `--acquireParticles` | `false` |
+| 159 | `--acquireParticleCount` | `2000` |
+| 160 | `--rangeBiasStates` | `false` |
+| 161 | `--acquireMinAnchors` | `0` |
+| 162 | `--dualBaseRelayTier` | `false` |
+| 163 | `--subjectPreciseOnly` | `false` |
+| 164 | `--tdoaInnovationGate` | `false` |
+| 165 | `--subjectRelayChain` | `false` |
+| 166 | `--hopProvenance` | `false` |
+| 167 | `--hopVarianceTerms` | `false` |
+| 168 | `--fixRoutingSubjects` | `false` |
+| 169 | `--specProfile` | `false` |
+| 170 | `--caseCRelative` | `false` |
+| 171 | `--routeAlpha` | `1` |
+| 172 | `--routeBeta` | `1` |
+| 173 | `--routeGamma` | `1` |
+| 174 | `--routeSlack` | `1` |
+| 175 | `--arbSlotHoldS` | `10` |
+| 176 | `--gossipQueue` | `false` |
+| 177 | `--identityQueryManifests` | (empty) |
+| 178 | `--imuIdeal` | `false` |
+| 179 | `--imuFusion` | `false` |
+| 180 | `--shsTrustedFixK` | `0` |
+| 181 | `--maxTurnRate` | `0` |
+| 182 | `--subjectKeepOutM` | `0` |
+| 183 | `--uwbTriad` | `10` |
+| 184 | `--t2Triad` | `150` |
+| 185 | `--uwbAnchors` | `5` |
+| 186 | `--t2Anchors` | `3` |
+| 187 | `--speed` | `1.2` |
+| 188 | `--dwell` | `90` |
+| 189 | `--vegWide` | `3` |
+| 190 | `--vegFacility` | `255` |
+| 191 | `--beacon868` | `10` |
+| 192 | `--beacon2p4` | `2` |
+| 193 | `--beaconUwb` | `2` |
+| 194 | `--nbrTtlMult` | `3` |
+| 195 | `--fastDemote` | `off` |
+| 196 | `--suspectRecovery` | `none` |
+| 197 | `--suspectInflateFactor` | `4` |
+| 198 | `--suspectRecoveryN` | `5` |
+| 199 | `--suspectPcsFactor` | `nan` |
+| 200 | `--escalationRequiresEvidence` | `true` |
+| 201 | `--escalationRequiresEvidenceT2` | `false` |
+| 202 | `--t2PredictRadius` | `156` |
+| 203 | `--t2PredictMinAnchors` | `3` |
+| 204 | `--uwbEvidenceFromNeighbours` | `false` |
+| 205 | `--mahalUseR` | `false` |
+| 206 | `--gwGrid` | `3` |
+| 207 | `--multiStepDemote` | `off` |
+| 208 | `--demoteStalenessS` | `60` |
+| 209 | `--searchDuty` | `1` |
+| 210 | `--arms` | `all` |
+| 211 | `--injectRangeBias` | `0` |
+| 212 | `--injectFaultAnchors` | `0` |
+| 213 | `--injectBiasFraction` | `0` |
+| 214 | `--floorOnDemand` | `false` |
+| 215 | `--floorSkipK` | `1` |
+| 216 | `--floorHeartbeatN` | `0` |
+| 217 | `--fixedVarThreshold` | `-1` |
+| 218 | `--pcsSigmaTargetM` | `-1` |
+| 219 | `--deferEscalationOnDutyLimit` | `true` |
+| 220 | `--arbitrateDutyBudget` | `true` |
+| 221 | `--pcsForm` | `legacy` |
+| 222 | `--pcsW1` | `-1` |
+| 223 | `--pcsW2` | `-1` |
+| 224 | `--pcsW3` | `-1` |
+| 225 | `--pcsGateFloor` | `-1` |
+| 226 | `--pcsHysteresisBand` | `-1` |
+| 227 | `--pcsThrUp868` | `nan` |
+| 228 | `--pcsThrUp2p4` | `nan` |
+| 229 | `--pcsThrDown2p4` | `nan` |
+| 230 | `--pcsThrUpUwb` | `nan` |
+| 231 | `--pcsThrDownUwb` | `nan` |
+| 232 | `--nDeescalate` | `0` |
+| 233 | `--sendHandshakeFrames` | `false` |
+| 234 | `--foliageDepthClamp` | `false` |
+| 235 | `--rngKeyed` | `false` |
+| 236 | `--shadowFloorVeto` | `false` |
+| 237 | `--shadowFinderContact` | `false` |
+| 238 | `--rngKeyedProbeExtraTx` | `false` |
+| 239 | `--rangeHeightCorrect` | `false` |
+| 240 | `--terrainPerTierFreq` | `false` |
+| 241 | `--intraCycleHandshakeDefer` | `false` |
+| 242 | `--gwRidge` | `false` |
+| 243 | `--gwArcDeg` | `360` |
+| 244 | `--gwLayout` | `legacy` |
+| 245 | `--gwLayoutFrac` | `0.9` |
+| 246 | `--gwClusterRadiusM` | `300` |
+| 247 | `--gwStarArms` | `3` |
+| 248 | `--gwStarSpacingM` | `1500` |
+| 249 | `--gwLayoutFile` | (empty) |
+| 250 | `--gwArcCentreDeg` | `90` |
+| 251 | `--collapse` | `false` |
+| 252 | `--collapseFootX` | `nan` |
+| 253 | `--collapseFootY` | `nan` |
+| 254 | `--collapsePileH` | `nan` |
+| 255 | `--collapseDepthMin` | `nan` |
+| 256 | `--collapseDepthMax` | `nan` |
+| 257 | `--collapseBracket` | `central` |
+| 258 | `--collapseField` | `false` |
+| 259 | `--collapseFieldVictims` | `0` |
+| 260 | `--collapseGridStep` | `nan` |
+| 261 | `--collapseHoldHeights` | (empty) |
+| 262 | `--collapseStations` | `0` |
+| 263 | `--collapseStationR` | `nan` |
+| 264 | `--collapseStationH` | `nan` |
+| 265 | `--collapseSlots` | `0` |
+| 266 | `--collapseSlotS` | `nan` |
+| 267 | `--collapseGpsSigmaH` | `nan` |
+| 268 | `--collapseGpsSigmaV` | `nan` |
+| 269 | `--collapseLocalSigma` | `nan` |
+| 270 | `--interferenceFrameKey` | `true` |
+| 271 | `--uwbFutilityCycles` | `0` |
+| 272 | `--uwbFutilityBackoffS` | `60` |
+| 273 | `--uwbFutilityLoneMaxBackoffS` | `0` |
+| 274 | `--loneStay868` | `false` |
+| 275 | `--relayChainK` | `0` |
+| 276 | `--stillSlowCycle` | `0` |
+| 277 | `--tofRubbleCorrect` | `false` |
+| 278 | `--finderFrameSolve` | `false` |
+| 279 | `--collapseDepthSolve` | `false` |
+| 280 | `--sigmaShadow` | `false` |
+| 281 | `--phase0Timing` | `false` |
+| 282 | `--collapsePointLinksM` | `0` |
+| 283 | `--collapseRubbleOff` | `false` |
+| 284 | `--collapseNominalHeights` | `false` |
+| 285 | `--incidentRandom` | `false` |
+| 286 | `--trailDeviateSide` | `-1` |
+| 287 | `--gwRidgeY` | `0.55` |
+| 288 | `--trailDeviateAtS` | `0` |
+| 289 | `--trailStopAfterS` | `0` |
+| 290 | `--vizTablePeriodS` | `0` |
+| 291 | `--stampBinaryHash` | `false` |
+| 292 | `--stampBuildCommit` | `false` |
+| 293 | `--toaTable` | `false` |
+| 294 | `--digestVizOutputs` | `false` |
+| 295 | `--reportRecedingPushes` | `false` |
+| 296 | `--vizEvents` | `false` |
+| 297 | `--uwbCoverageIncludesFinders` | `false` |
+| 298 | `--finderDispersal` | `0` |
+| 299 | `--processNoiseStdPos` | `1` |
+| 300 | `--processNoiseStdVel` | `0.5` |
+| 301 | `--gatewayEdgeServer` | `true` |
+| 302 | `--edgeDownlinkTier` | `fix` |
+| 303 | `--tier1ChargeReplies` | `true` |
+| 304 | `--bidirectionalDigest` | `false` |
+| 305 | `--finderPosSigma` | `0` |
+| 306 | `--finderPseudoAnchor` | `false` |
+| 307 | `--hopProvenanceForm` | `0` |
+| 308 | `--hopPenalty` | `0` |
+| 309 | `--imuCrossCheck` | `false` |
+| 310 | `--imuDriftMps` | `0.15` |
+| 311 | `--imuConsistencyK` | `3` |
+| 312 | `--imuSigmaFloorM` | `5` |
+| 313 | `--corroborationCheck` | `false` |
+| 314 | `--corroborationK` | `3` |
+| 315 | `--corroborationRangeSigmaM` | `30` |
+| 316 | `--finderDigestSummary` | `false` |
+| 317 | `--gatewayDigestPeriodS` | `0` |
+| 318 | `--finderDigestPeriodS` | `30` |
+| 319 | `--finderSpeed` | `-1` |
+| 320 | `--searchLaunchOnLoss` | `0` |
+| 321 | `--searchLaunchAtS` | `0` |
+| 322 | `--searchLaunchSigmaM` | `0` |
+| 323 | `--finderStaleSteerBound` | `0` |
+| 324 | `--finderMode` | `1` |
+| 325 | `--nFinders` | `0` |
+| 326 | `--nGateways` | `0` |
+| 327 | `--gwRingFrac` | `0.6` |
+| 328 | `--topology` | `0` |
+| 329 | `--sitingMode` | `0` |
+| 330 | `--relayedRanging` | `false` |
+| 331 | `--maxRelayDepth` | `1` |
+| 332 | `--relayVarBudget` | `0` |
+| 333 | `--relayChain` | `false` |
+| 334 | `--relaySlots` | `auto` |
+| 335 | `--fixRouting` | `false` |
+| 336 | `--fixRoutingConfidence` | `false` |
+| 337 | `--tier1Tdoa` | `false` |
+| 338 | `--tdoaPpsSigmaNs` | `20` |
+| 339 | `--tdoaToaScale` | `1` |
+| 340 | `--nlosClassifier` | `false` |
+| 341 | `--pcsNlosClassifier` | `false` |
+| 342 | `--nlosScoreThreshold` | `0.5` |
+| 343 | `--entryVelocity` | `false` |
+| 344 | `--integrityNlosFromScore` | `false` |
+| 345 | `--uwbNlosModel` | `legacy` |
+| 346 | `--radioBasis` | `sx` |
+| 347 | `--sf868` | `0` |
+| 348 | `--bw868` | `0` |
+| 349 | `--sf2p4` | `0` |
+| 350 | `--bw2p4` | `0` |
+| 351 | `--t2SensitivityRowKHz` | `0` |
+| 352 | `--relayTier` | `1` |
+| 353 | `--nTags` | `1` |
+| 354 | `--identityQueryPeriodS` | `0` |
+| 355 | `--identityQueryTarget` | `2` |
+| 356 | `--injectTxPowerDropDb` | `0` |
+| 357 | `--injectAntennaLossDb` | `0` |
+| 358 | `--measuredSubjects` | `1` |
+| 359 | `--finderTasking` | (empty) |
+| 360 | `--beaconCarriesEntry` | `false` |
+| 361 | `--digestOwnFirst` | `false` |
+| 362 | `--finderStaleSearch` | `false` |
+| 363 | `--meshLinks` | (empty) |
+| 364 | `--imuWitnessSource` | (empty) |
+| 365 | `--entryPrediction` | `false` |
+| 366 | `--subjectMobilityFromRange` | `false` |
+| 367 | `--peerSplitCi` | `false` |
+| 368 | `--tdoaHeightCorrect` | `false` |
+| 369 | `--tdoaRubbleDelay` | `false` |
+| 370 | `--dutyReport868Finders` | `false` |
+| 371 | `--sharedDuty868Finders` | `false` |
+| 372 | `--dutyReport868` | `false` |
+| 373 | `--dutyCountCarry` | `true` |
+| 374 | `--dutyRangeShare` | `0.5` |
+| 375 | `--traceSubjectRanges` | `false` |
+| 376 | `--sharedDuty868` | `false` |
+| 377 | `--sparseRangeGeometry` | `false` |
+| 378 | `--caseAPreFuse` | `false` |
+| 379 | `--caseD` | `false` |
+| 380 | `--imuPredict` | `false` |
+| 381 | `--imuFilter` | `cv` |
+| 382 | `--ekf5Robust` | `0` |
+| 383 | `--imuGyroBiasSigmaDps` | `0` |
+| 384 | `--imuStrideSigmaPct` | `0` |
+| 385 | `--imuMagSigmaDeg` | `0` |
+| 386 | `--reacquireSigmaM` | `0` |
+| 387 | `--ekf5WindowThetaWalk` | `false` |
+| 388 | `--ekf5CoarsePosOnly` | `false` |
+| 389 | `--ekf5StateBounds` | `0` |
+| 390 | `--ekf5RelayGate` | `false` |
+| 391 | `--ekf5Iterate` | `0` |
+| 392 | `--relayRoundInSlice` | `false` |
+| 393 | `--anchorPairCad` | `false` |
+| 394 | `--subjectEnergyBuckets` | `false` |
+| 395 | `--uwbMode` | `legacy` |
+| 396 | `--tier1ExtraLossDb` | `0` |
+| 397 | `--uwbSensitivityDbm` | `nan` |
+| 398 | `--iqOverloadOnly` | `false` |
+| 399 | `--pcsByteScale` | `1` |
+| 400 | `--ekf5Window` | `0` |
+| 401 | `--ekf5WindowMin` | `8` |
+| 402 | `--ekf5IterateTolM` | `0.01` |
+| 403 | `--ekf5FinderConsider` | `false` |
+| 404 | `--imuMagGmSigmaDeg` | `3` |
+| 405 | `--imuMagGmTauS` | `120` |
+| 406 | `--sparseInStep` | `false` |
+| 407 | `--subjectEdgeUplink` | `false` |
+| 408 | `--edgeUplinkRanges` | `false` |
+| 409 | `--deadBatteryNoDraw` | `false` |
+| 410 | `--subjectIntegrityWitness` | `false` |
+| 411 | `--subjectNlosClassifier` | `false` |
+| 412 | `--subjectTier1Tdoa` | `false` |
+| 413 | `--halfDuplex` | `0` |
+| 414 | `--reportAirtime` | `false` |
+| 415 | `--collisionBothLost` | `false` |
+| 416 | `--halfDuplexChip` | `false` |
+| 417 | `--silenceStopsRelay` | `false` |
+| 418 | `--finderPseudoAnchorStrict` | `false` |
+| 419 | `--subjectFinderPseudoAnchor` | `false` |
+| 420 | `--subjectBatteryDeplete` | `false` |
+| 421 | `--subjectTriggeredUpdates` | `false` |
+| 422 | `--triggeredUpdates` | `false` |
+| 423 | `--triggeredUpdateK` | `1` |
+| 424 | `--handshakeFixes` | `false` |
+| 425 | `--queryTierBinding` | (empty) |
+| 426 | `--uwbArbitration` | `false` |
+| 427 | `--arbBatteryCapJ` | `1000` |
+| 428 | `--anchorGrantGossipS` | `0` |
+| 429 | `--suspectForcesEscalation` | `true` |
+| 430 | `--nlosSource` | `legacy` |
