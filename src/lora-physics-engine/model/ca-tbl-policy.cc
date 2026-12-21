@@ -1995,6 +1995,11 @@ CaTblPolicy::RequestQueryEscalation()
 void
 CaTblPolicy::QueryEscalateOneTier(CaTblDecision& d)
 {
+    if (UwbCapped() && m_tier >= CA_TBL_TIER_2P4)
+    {
+        ++m_capRefused; // --maxActiveTier: no step into UWB
+        return;
+    }
     if (m_config.grantGatedUwb && m_tier == UwbEntryTier())
     {
         if (!m_uwbPending)
@@ -2017,6 +2022,11 @@ CaTblPolicy::QueryEscalateOneTier(CaTblDecision& d)
 bool
 CaTblPolicy::ConfirmUwbGrant()
 {
+    if (UwbCapped())
+    {
+        ++m_capRefused; // --maxActiveTier: a grant cannot be taken
+        return false;
+    }
     if (!m_uwbPending || m_tier != UwbEntryTier())
     {
         ++m_uwbLate;
@@ -2033,6 +2043,12 @@ CaTblPolicy::ConfirmUwbGrant()
 bool
 CaTblPolicy::AcceptGrantOnBehalf()
 {
+    if (UwbCapped())
+    {
+        ++m_oboRefused;
+        ++m_capRefused; // --maxActiveTier: a grant on behalf cannot be taken
+        return false;
+    }
     const bool hybrid = (m_config.mode == CA_TBL_MODE_FULL ||
                          m_config.mode == CA_TBL_MODE_NO_INTEGRITY ||
                          m_config.mode == CA_TBL_MODE_FIXED_THRESHOLD);
@@ -3462,6 +3478,13 @@ CaTblPolicy::StepImpl(double dt,
     {
         ++m_witnessAbsorbed;
         d.witnessAbsorbed = true;
+    }
+    // --maxActiveTier=2 (UWB-off ablation): the last suppressor. It refuses a step from 2.4 GHz into UWB that the rule
+    // wanted and never creates one, so with the cap at 3 (default) this block is not entered and nothing changes.
+    if (UwbCapped() && wantEscalate && m_tier >= CA_TBL_TIER_2P4)
+    {
+        wantEscalate = false;
+        ++m_capRefused;
     }
     // DC-4: a Case D cycle has a live covariance and is not a blind cycle, so it takes the
     // normal escalation decision below and does not count toward demotion.

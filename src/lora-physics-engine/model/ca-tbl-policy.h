@@ -444,6 +444,12 @@ struct CaTblPolicyConfig
     //! tier-1-only estimate would almost never pass it, which would make the arm unable to reach UWB by construction
     //! rather than by measurement. The neighbour-presence half of the gate is kept.
     bool skipTier2 = false;
+    //! --maxActiveTier (UWB-off ablation, 2026-12-21). 3 (default) is the three-tier ladder, unchanged and byte-identical.
+    //! 2 caps the ladder at 2.4 GHz: the node never asks for, is never granted and never enters UWB, however low its
+    //! confidence falls. It models a device built without the DW3000, so the comparison with the default measures what
+    //! the UWB tier adds to the same decision rule. The cap is suppress-only, like the evidence gates: it refuses an
+    //! escalation the rule already wanted and never creates one.
+    uint32_t maxActiveTier = 3;
     //! Use the correctly specified integrity gate: weighted multilateration for the
     //! test point, and S = P_prior_pos + (J^T R^-1 J)^-1 for the distance. Both
     //! defects are one mechanism -- a biased numerator against a denominator missing
@@ -1800,6 +1806,8 @@ uint64_t GetLoneStayVetoes() const { return m_loneStayVetoes; }
     bool AcceptGrantOnBehalf();
     uint64_t GetOboAccepted() const { return m_oboAccepted; }
     uint64_t GetOboRefused() const { return m_oboRefused; }
+    //! --maxActiveTier: escalations into UWB refused by the cap (the rule step, a query, or a grant on behalf).
+    uint64_t GetCapRefused() const { return m_capRefused; }
     bool IsUwbPending() const { return m_uwbPending; }
     uint64_t GetUwbRequests() const { return m_uwbRequests; }
     uint64_t GetUwbConfirmed() const { return m_uwbConfirmed; }
@@ -1888,6 +1896,12 @@ uint64_t GetLoneStayVetoes() const { return m_loneStayVetoes; }
     // TA-2. Appended last.
     uint64_t m_oboAccepted = 0;
     uint64_t m_oboRefused = 0;
+    uint64_t m_capRefused = 0; //!< --maxActiveTier
+    //! True when the ladder is capped below UWB (--maxActiveTier=2).
+    bool UwbCapped() const
+    {
+        return m_config.maxActiveTier < 3;
+    }
     // N.26 fix 4. Appended last.
     uint64_t m_auxGated = 0;
     //! Whether the queued aux fix passes auxInnovationGate (true when the gate is off).

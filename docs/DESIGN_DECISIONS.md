@@ -1719,3 +1719,11 @@ exchange that still happens) was rejected as energy-accounting fraud: any skip m
   On B_cur DV-1 added nothing (W10 -1.336 J against W14 -1.300 J, key SD 0.0015 against 0.00008).
 - **Default off, byte-identical.** 60 s A_cur and B_cur, FT and W8 flags: identical to the REG-B binary (2026-12-14); with N = 2 and the new knobs at default identical to the d02650250 build; G199 N1r and N3.
 - **Gate.** G199 (off identity, N3 sub-knobs inert); fixtures in `ca_tbl_zerogain_test` (DV-1 N, first-fix hold, M).
+
+## 92. `--maxActiveTier` (MT-1; default 3; 2026-12-21)
+
+- **Why.** The paper argues for UWB from ranging accuracy and reach and says no UWB-off arm was run. The simulator has no way to run the same decision rule without UWB: `static_2p4` and `fuse_lora` differ from TriLoc in far more than UWB, `ca_tbl_two_tier` is the opposite ablation (868 MHz and UWB), and the DD 46 veto backs off for at most 960 s. Registered as `report/PREREG_UWB_OFF.md`.
+- **What.** `CaTblPolicyConfig::maxActiveTier` (default 3). At 2 the policy refuses the step from 2.4 GHz into UWB in four places: the rule step (the last suppressor before the escalation branch, so it refuses only what the rule wanted), `QueryEscalateOneTier`, `ConfirmUwbGrant` and `AcceptGrantOnBehalf`. No node asks for, is granted or enters UWB, which models a device built without the DW3000. Every field node shares one config, so the cap is global to a run; arms that never escalate are unaffected.
+- **Scope.** The UWB signalling flags (arbitration, requester and finder-requester escalation) are not touched, so a capped run still sends and bills any requests those flags produce. A campaign that wants none turns them off itself. The arms static_uwb, fuse_all and ca_tbl_two_tier are refused at 2 (FATAL), as is any value other than 2 or 3. One `MT-1` line per arm reports the steps refused.
+- **Default off, byte-identical** to origin/main 29b914eaa (G200 N0r, N1; static arms N2).
+- **Gate.** G200 (`scripts/max_active_tier_gate.sh`): a positive control that the default run does use UWB, zero UWB cycles and UWB transmit energy under the cap, a refusal count above zero, and the two FATAL refusals; negative fixtures in `scripts/max_active_tier_gate_selftest.sh` (13).

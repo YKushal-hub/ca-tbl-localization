@@ -2812,6 +2812,7 @@ static uint64_t g_tofRubbleCorrected = 0;
 static uint32_t g_stillSlowCycle = 0;
 static uint64_t g_stillSkipped = 0;
 static uint32_t g_uwbFutilityCycles = 0;     //!< DD 46
+static uint32_t g_maxActiveTier = 3;         //!< MT-1 --maxActiveTier (3 = the three-tier ladder, default)
 static double g_uwbFutilityBackoffS = 60.0;  //!< DD 46
 static double g_uwbFutilityLoneMaxBackoffS = 0.0; //!< DD 53 (OURS; 0 = off)
 static bool g_loneStay868 = false; //!< DD 53b (OURS)
@@ -8251,6 +8252,7 @@ RunArm(CaTblPolicyMode armMode,
     CaTblPolicyConfig pcfg;
     pcfg.mode = mode;
     pcfg.skipTier2 = twoTier;
+    pcfg.maxActiveTier = g_maxActiveTier;            // MT-1 (3 = off)
     pcfg.mahalUseR = mahalUseR;
     pcfg.uwbFutilityCycles = g_uwbFutilityCycles;   // DD 46 (0 = off)
     pcfg.uwbFutilityBackoffS = g_uwbFutilityBackoffS;
@@ -18853,6 +18855,16 @@ RunArm(CaTblPolicyMode armMode,
                       << " of " << tpN << "; U->false transitions " << tpT << " (tag 0: " << policy.TwoPhaseUncertainCycles()
                       << " of " << policy.TwoPhaseCycles() << ", " << policy.TwoPhaseToFalse() << ")\n";
         }
+        if (g_maxActiveTier < 3)
+        {
+            uint64_t capN = 0;
+            for (const CaTblTagState& ts : tags)
+            {
+                capN += ts.policy.GetCapRefused();
+            }
+            std::cout << "    MT-1 maxActiveTier (" << CaTblPolicyModeName(armMode) << "): cap " << g_maxActiveTier
+                      << ", steps into UWB refused " << capN << " (tag 0: " << policy.GetCapRefused() << ")\n";
+        }
         if (spec.subjDeadPollVeto > 0 && subj && (mode == CA_TBL_MODE_FULL || mode == CA_TBL_MODE_NO_INTEGRITY))
         {
             uint64_t dvV = 0;
@@ -23171,6 +23183,14 @@ main(int argc, char* argv[])
                  "realisation. A 'severe' mode keyed on the Markov state was "
                  "deliberately NOT added -- see the CaTblNlosSource comment.",
                  nlosSourceArg);
+    cmd.AddValue("maxActiveTier",
+                 "MT-1 (UWB-off ablation, 2026-12-21). 3 (default) is the three-tier ladder and changes nothing, byte for byte. "
+                 "2 caps every field node's ladder at 2.4 GHz: no node asks for, is granted or enters UWB, which models a device "
+                 "built without the DW3000 so that the comparison with the default measures what the UWB tier adds to the same "
+                 "decision rule. The cap only refuses a step the rule already wanted. The UWB arbitration and requester flags are "
+                 "not touched; a campaign that wants no UWB signalling at all turns those off itself. Refused with the arms "
+                 "static_uwb, fuse_all and ca_tbl_two_tier, which are built on UWB; any other value is FATAL",
+                 g_maxActiveTier);
     // P6. --specProfile is resolved BEFORE the parse: every spec setting the user did not
     // give explicitly is put ahead of the user's own arguments, so an explicit flag is
     // parsed later and always wins. The plan's "resolve after Parse" by a route that needs
@@ -25172,6 +25192,23 @@ main(int argc, char* argv[])
         {
             std::cout << "ERROR: --arms selected no arms\n";
             return 1;
+        }
+    }
+    if (g_maxActiveTier != 2 && g_maxActiveTier != 3)
+    {
+        std::cerr << "FATAL: --maxActiveTier must be 2 or 3, got " << g_maxActiveTier << "\n";
+        return 1;
+    }
+    if (g_maxActiveTier == 2)
+    {
+        for (const CaTblPolicyMode m : arms)
+        {
+            if (m == CA_TBL_MODE_STATIC_UWB || m == CA_TBL_MODE_FUSE_ALL || m == CA_TBL_MODE_TWO_TIER)
+            {
+                std::cerr << "FATAL: --maxActiveTier=2 cannot run the arm " << CaTblPolicyModeName(m)
+                          << ", which is built on UWB\n";
+                return 1;
+            }
         }
     }
     const int nArms = static_cast<int>(arms.size());
