@@ -46,3 +46,6 @@ run, whatever it says.
 - **Leak rule, tightened.** For both new variants the analysis lists as a LEAK any transmit energy, as well as any active cycle, on the removed radio.
 - **Independence check.** Nine extra runs (one per cell, seed 2401, arms ca_tbl_two_tier and ca_tbl_full) carry it; they enter no estimate. `scripts/tier_ablation_run.sh`
   and `scripts/tier_ablation_analyse.py` are committed before any cell and not edited after the first.
+- **Smoke runs (also seen before any cell).** ROAD3 and CREW10, seed 3302 (outside the registration), full 7200 s, one run per new arm. ca_tbl_two_tier never brought the searcher
+  within 10 m in either cell; ca_tbl_no868 did in both (1538 s and 1535 s). No active cycle or transmit energy on a removed radio. If the two-tier arm also rarely arrives in
+  the registered cells, V4's no-2.4 column will be excluded cells rather than a measured error: that is a failure to arrive, not evidence of accuracy, and is reported so.
