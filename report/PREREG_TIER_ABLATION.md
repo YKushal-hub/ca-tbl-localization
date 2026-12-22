@@ -49,3 +49,19 @@ run, whatever it says.
 - **Smoke runs (also seen before any cell).** ROAD3 and CREW10, seed 3302 (outside the registration), full 7200 s, one run per new arm. ca_tbl_two_tier never brought the searcher
   within 10 m in either cell; ca_tbl_no868 did in both (1538 s and 1535 s). No active cycle or transmit energy on a removed radio. If the two-tier arm also rarely arrives in
   the registered cells, V4's no-2.4 column will be excluded cells rather than a measured error: that is a failure to arrive, not evidence of accuracy, and is reported so.
+
+## Note added 2026-12-22, after a first campaign that is void for no-868, and before any run of the second (no prediction, seed, cell or criterion changed)
+- **What happened.** The first campaign (binary c2a6454ab; 369 of 369 runs exit 0; independence check 9 of 9 cells identical) listed 40 LEAK lines: 39 no-868 runs with 868 MHz
+  transmit energy above zero (one or two frames, 7.6-16 mJ, on subjects other than tag 0; `cycles_868` zero on every subject) and one no-2.4 run (CREW15 seed 2407, one subject,
+  0.7 mJ). ROAD1 and ROAD3F4 had seven problem runs each, above the limit of five.
+- **Cause.** Tag 0's radios are put to sleep when the mesh is set up; the other field nodes' radios start awake and first sleep at their own first step. A no-868 node could
+  therefore hear, and once relay, an 868 MHz frame in the first cycle. An energy above zero shows only the nodes that relayed; nodes in the other runs were awake too, so no
+  no-868 run of the first campaign is known to be clean and all 180 are void. Leaving out the listed runs is not used as a remedy.
+- **Fix.** With ca_tbl_no868 only, the other field nodes' 868 MHz radios are put to sleep at the same point as tag 0's. ca_tbl_full and ca_tbl_two_tier are untouched (G201 N0r, N1r).
+  G201 gains C5 (no subject transmit energy on 868 MHz, emergency flags, seed 3305), which fails on the first campaign's binary.
+- **Not fixed.** ca_tbl_two_tier has the same first-cycle wake on its 2.4 GHz radio. It is an existing arm with published numbers and can only be helped by it, so it is left as it
+  is; the CREW15 seed 2407 line is expected to appear again and is disclosed, not treated as a stop.
+- **Verdicts seen in the first campaign.** V1 held (8 of 9 cells); V2 failed (no-868 used 37 to 48 % less than FULL); V3 failed (3 of 9 cells within 120 s); V4 failed (no cell in any
+  column). The second campaign is therefore not blind.
+- **Second campaign.** All 369 runs again, from one new frozen binary, with `scripts/tier_ablation_run.sh` and `scripts/tier_ablation_analyse.py` unchanged. The no-2.4 and VERIFY traces
+  must equal the first campaign's byte for byte. Both campaigns are reported.

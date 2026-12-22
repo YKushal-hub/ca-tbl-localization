@@ -12,6 +12,7 @@
 #   N8  ca_tbl_no868 has no tier-2 cycles                                                -> FAIL (C4)
 #   N9  a simulator run exits non-zero                                                   -> ERROR (exit 2)
 #   N10 a simulator run exits 0 and writes nothing                                       -> ERROR (exit 2), not a vacuous pass
+#   N12 ca_tbl_no868 relays one 868 MHz frame with no tier-1 cycle                       -> FAIL (C5)
 #   N11 an altered byte in run_id.txt only                                               -> PASS (that file is excluded by design)
 # usage: bash scripts/no868_gate_selftest.sh [<workdir>]    exit 0 when every fixture behaves.
 set -u
@@ -34,12 +35,13 @@ mkdir -p "$out"; run=$(basename "$out")
 [ "$arms" = all ] && arms=ca_tbl_full,fixed_threshold,static_868,static_2p4
 [ "$arms" = all ] || true
 { echo "arm,metric"; } > "$out/arm_summary.csv"
-{ echo "arm,subjectId,cycles_868,cycles_2p4,cycles_uwb"; } > "$out/subject_summary.csv"
+{ echo "arm,subjectId,cycles_868,cycles_2p4,cycles_uwb,tx_868"; } > "$out/subject_summary.csv"
 [ "$F" = allhas ] && [ "$run" = a3 ] && arms=$arms,ca_tbl_no868
 for a in ${arms//,/ }; do
-    c8=50; c2=40; cu=8; m=$a
+    c8=50; c2=40; cu=8; x8=0.5; m=$a
     case $a in
-        ca_tbl_no868) c8=0; c2=90; m=b
+        ca_tbl_no868) c8=0; c2=90; x8=0.0; m=b
+            [ "$F" = relay868 ] && x8=0.00764
             [ "$F" = leak868 ] && c8=1
             [ "$F" = dead ] && cu=0
             [ "$F" = same ] && m=ca_tbl_full
@@ -50,7 +52,7 @@ for a in ${arms//,/ }; do
     [ "$F" = refdiff ] && [ "$run" = a0 ] && [ "$a" = fixed_threshold ] && m=zz
     [ "$F" = twodiff ] && [ "$run" = a1 ] && [ "$a" = ca_tbl_two_tier ] && m=zz
     echo "$a,$m" >> "$out/arm_summary.csv"
-    for s in 1 2 3; do echo "$a,$s,$c8,$c2,$cu" >> "$out/subject_summary.csv"; done
+    for s in 1 2 3; do echo "$a,$s,$c8,$c2,$cu,$x8" >> "$out/subject_summary.csv"; done
 done
 echo "commit abc" > "$out/run_id.txt"
 [ "$F" = runid ] && echo "commit abd" > "$out/run_id.txt"
@@ -81,4 +83,5 @@ expect N8 1 C4 STUB_FAULT=no2p4
 expect N9 2 run STUB_FAULT=crash
 expect N10 2 run STUB_FAULT=empty
 expect N11 0 - STUB_FAULT=runid
+expect N12 1 C5 STUB_FAULT=relay868
 exit "$BAD"

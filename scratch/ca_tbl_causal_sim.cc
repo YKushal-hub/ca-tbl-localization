@@ -10826,6 +10826,19 @@ RunArm(CaTblPolicyMode armMode,
                                           !(twoTier && ti == static_cast<int>(CA_TBL_TIER_2P4)))));
             }
         }
+        // DD 93: the loop above is tag 0's. The other field nodes' radios start awake and first sleep at their own first
+        // step, so without this a no-868 node could hear and relay 868 MHz frames in the first cycle.
+        if (no868)
+        {
+            for (auto& pm : peerMacs)
+            {
+                if (pm.size() > static_cast<size_t>(CA_TBL_TIER_868) &&
+                    pm[static_cast<size_t>(CA_TBL_TIER_868)] != nullptr)
+                {
+                    pm[static_cast<size_t>(CA_TBL_TIER_868)]->SetAsleep(true);
+                }
+            }
+        }
     }
     // DC-9. Per-run state of --imuWitnessSource=model, null without it: the witness track,
     // anchored at the last fused fix and advanced by the synthetic IMU's u.

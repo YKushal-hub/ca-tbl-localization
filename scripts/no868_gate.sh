@@ -15,6 +15,8 @@
 #   C1   ca_tbl_no868: every subject row has zero tier-1 cycles
 #   C2   ca_tbl_no868: the subject still reaches UWB (cycles_uwb summed over subjects > 0), so the arm is not simply dead
 #   C3   ca_tbl_no868 differs from ca_tbl_full in arm_summary.csv (the arm does something)
+#   C5   ca_tbl_no868 transmits nothing on 868 MHz from any subject, on the emergency flags at seed 3305 for 25 s, where a peer radio left awake
+#        in the first cycle relays one frame (the defect of commit 12eea53b6, found by the first tier-ablation campaign; cycles_868 stays 0 there)
 #   C4   ca_tbl_no868 has tier-2 cycles on the subject (its base tier is 2.4 GHz)
 # Negative fixtures for every check: scripts/no868_gate_selftest.sh (RULES rule 6).
 set -u
@@ -32,6 +34,12 @@ fi
 
 CC="--specProfile=true --sparseRangeGeometry=true --peerSplitCi=true --sharedDuty868=true --dutyReport868=true --duration=1800 --trace=true --reportAirtime=true --acquireMirrorTest=true"
 EG="--boxHalf=750 --finderMode=1 --worldJitterM=3 --worldJitterKey=1 --seed=3301"
+# The tier-ablation runner's ROAD3 emergency cell, first 25 s.
+EM="--specProfile=true --trace=true --gatewayEdgeServer=false --edgeUplinkRanges=false --subjectEdgeUplink=false --rangeHeightCorrect=true"
+EM="$EM --finderSweepFromDispatch=true --finderDigestOnArmTier=true --finderLkpFirst=true --finderStaleSearch=true --reacquireSigmaM=500"
+EM="$EM --trailDeviateAtS=1800 --trailStopAfterS=600 --searchLaunchOnLoss=0 --searchLaunchAtS=3000 --incidentRandom=true --acquireSideOfRoad=true"
+EM="$EM --sparseRangeGeometry=true --peerSplitCi=true --sharedDuty868=true --dutyReport868=true --ekf5WindowThetaWalk=true --sharedDuty868Finders=true"
+EM="$EM --finderDigestBothLora=true --duration=25 --seed=3305"
 
 run() { # name binary args...
     local n=$1 b=$2; shift 2
@@ -49,6 +57,7 @@ run a0 "$BIN" $CC $EG --arms=ca_tbl_full,fixed_threshold &
 run a1 "$BIN" $CC $EG --arms=ca_tbl_full,ca_tbl_two_tier &
 run a2 "$BIN" $CC $EG --arms=ca_tbl_full,ca_tbl_no868 &
 run a3 "$BIN" $CC $EG --arms=all --duration=60 &
+run a4 "$BIN" $EM --arms=ca_tbl_no868 &
 if [ -n "$REF" ]; then
     run r0 "$REF" $CC $EG --arms=ca_tbl_full,fixed_threshold &
     run r1 "$REF" $CC $EG --arms=ca_tbl_full,ca_tbl_two_tier &
@@ -61,7 +70,7 @@ bad() { echo "  G201 FAIL: $*"; RC=1; }
 err() { echo "  G201 ERROR: $*"; exit 2; }
 ok()  { echo "  G201 PASS: $*"; }
 
-for n in a0 a1 a2 a3 ${REF:+r0 r1}; do
+for n in a0 a1 a2 a3 a4 ${REF:+r0 r1}; do
     [ "$(cat "$W/$n.rc" 2> /dev/null)" = 0 ] || err "run $n did not exit 0 (see $W/$n.log)"
     [ -s "$W/$n/arm_summary.csv" ] || err "run $n wrote no arm_summary.csv"
 done
@@ -95,7 +104,8 @@ import csv, sys
 d, arm, c = sys.argv[1:4]
 rows = [r for r in csv.DictReader(open(d + '/subject_summary.csv')) if r['arm'] == arm]
 if not rows: sys.exit(3)
-print(int(sum(float(r[c]) for r in rows)))
+v = sum(float(r[c]) for r in rows)
+print(int(v) if v == int(v) else v)
 PY
 }
 [ -s "$W/a2/subject_summary.csv" ] || err "no subject_summary.csv (is --trace on?)"
@@ -118,6 +128,9 @@ PY
 then bad "C3 ca_tbl_no868 equals ca_tbl_full in arm_summary.csv"; else ok "C3 ca_tbl_no868 differs from ca_tbl_full in arm_summary.csv"; fi
 if [ "$N2" -gt 0 ]; then ok "C4 ca_tbl_no868 has $N2 subject tier-2 cycles (base tier 2.4 GHz)"
 else bad "C4 ca_tbl_no868 has no tier-2 cycles"; fi
+T8=$(sums "$W/a4" ca_tbl_no868 tx_868) || err "no ca_tbl_no868 rows in the emergency run"
+if [ "$T8" = 0 ]; then ok "C5 ca_tbl_no868: no subject transmit energy on 868 MHz (emergency flags, seed 3305)"
+else bad "C5 ca_tbl_no868: subjects spent $T8 J transmitting on 868 MHz"; fi
 
 [ "$RC" -eq 0 ] && echo "  G201 PASS" || echo "  G201 FAIL"
 exit "$RC"
