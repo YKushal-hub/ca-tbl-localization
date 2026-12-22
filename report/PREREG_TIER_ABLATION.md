@@ -38,3 +38,11 @@ the campaign. In a no-868 run any tier-1 cycle of the subject (`cycles_868` of t
 run, whatever it says.
 
 **Not covered.** Collapse and depth scenarios; removing infrastructure radios; hardware.
+
+## Note added 2026-12-22, after the registration and before any cell (no prediction changed)
+- **Seen since.** The G201 gate run (endgame B_cur, seed 3301, 1800 s; not a cell or seed of this registration): over the five subjects ca_tbl_no868 used less energy than
+  ca_tbl_full, not more, because it also loses the 868 MHz leg of the dual base, which the full arm ranges and bills on every cycle. The reasoning behind V2 ("the base tier is
+  the dearer one, so its energy will rise") overlooked that leg. V2 stays as registered and is now expected to fail.
+- **Leak rule, tightened.** For both new variants the analysis lists as a LEAK any transmit energy, as well as any active cycle, on the removed radio.
+- **Independence check.** Nine extra runs (one per cell, seed 2401, arms ca_tbl_two_tier and ca_tbl_full) carry it; they enter no estimate. `scripts/tier_ablation_run.sh`
+  and `scripts/tier_ablation_analyse.py` are committed before any cell and not edited after the first.
