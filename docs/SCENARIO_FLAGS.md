@@ -191,6 +191,7 @@ Added 2026-10-20 and 2026-10-21, each default off (its §3 help text gives the w
 - `--subjDeadPollVetoProbeEvery` (row 141 of §3, and its §1 row): added with the default 4 (DD 91 (DV-1)). Every row after it moved down one.
 - `--shadowFloorVeto` (row 236 of §3, and its §1 row): added with the default false (DD 87). Every row after it moved down one.
 - `--shadowFinderContact` (row 237 of §3, and its §1 row): added with the default false (DD 87). Every row after it moved down one.
+- `--maxActiveTier` (row 431 of §3, and its §1 row): added last, with the default 3 (DD 92). No row moved.
 
 A fresh `--PrintHelp` differs from the `ff4f8bb` one in those rows only, and adds the
 132 names. Three flags changed meaning without changing their printed default, and §1
@@ -364,6 +365,7 @@ precondition missing.
 | `--subjDeadPollVetoProbeEvery` | uint | `4` | added 2026-12-14 | DD 91 (DV-1): probe on every M-th eligible cycle. Not adopted. G199. |
 | `--shadowFloorVeto` | bool | `false` | added 2026-12-14 | DD 87: log-only record of what a floor-first veto would have done (writes shadowveto_*.csv). G199. |
 | `--shadowFinderContact` | bool | `false` | added 2026-12-14 | DD 87: log-only per-subject-cycle finder and gateway geometry and poll outcome (writes shadowfinder_*.csv). G199. |
+| `--maxActiveTier` | uint | `3` | added 2026-12-21 | DD 92 (MT-1): 3 is the three-tier ladder, unchanged and byte-identical; 2 caps every field node's ladder at 2.4 GHz (no UWB request, grant or entry), the UWB-off ablation of the same decision rule. Refused with the arms static_uwb, fuse_all and ca_tbl_two_tier; any other value is FATAL. Writes one `MT-1` line per arm. G200 | Default byte-identical to origin/main 29b914eaa (G200 N0r, N1). UWB signalling flags (arbitration, requester escalation) are not touched |
 
 ## 2. Help text corrected, default unchanged
 
@@ -821,3 +823,4 @@ prints it.
 | 428 | `--anchorGrantGossipS` | `0` |
 | 429 | `--suspectForcesEscalation` | `true` |
 | 430 | `--nlosSource` | `legacy` |
+| 431 | `--maxActiveTier` | `3` |

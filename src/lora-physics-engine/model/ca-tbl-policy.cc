@@ -124,6 +124,8 @@ CaTblPolicyModeName(CaTblPolicyMode mode)
         return "lora_fusion";
     case CA_TBL_MODE_TWO_TIER:
         return "ca_tbl_two_tier";
+    case CA_TBL_MODE_NO_868:
+        return "ca_tbl_no868";
     default:
         return "unknown";
     }
@@ -1162,7 +1164,7 @@ CaTblPolicy::Configure(const CaTblPolicyConfig& config)
     }
     else
     {
-        m_tier = CA_TBL_TIER_868;
+        m_tier = BottomTier();
     }
 }
 
@@ -1995,6 +1997,11 @@ CaTblPolicy::RequestQueryEscalation()
 void
 CaTblPolicy::QueryEscalateOneTier(CaTblDecision& d)
 {
+    if (UwbCapped() && m_tier >= CA_TBL_TIER_2P4)
+    {
+        ++m_capRefused; // --maxActiveTier: no step into UWB
+        return;
+    }
     if (m_config.grantGatedUwb && m_tier == UwbEntryTier())
     {
         if (!m_uwbPending)
@@ -2017,6 +2024,11 @@ CaTblPolicy::QueryEscalateOneTier(CaTblDecision& d)
 bool
 CaTblPolicy::ConfirmUwbGrant()
 {
+    if (UwbCapped())
+    {
+        ++m_capRefused; // --maxActiveTier: a grant cannot be taken
+        return false;
+    }
     if (!m_uwbPending || m_tier != UwbEntryTier())
     {
         ++m_uwbLate;
@@ -2033,6 +2045,12 @@ CaTblPolicy::ConfirmUwbGrant()
 bool
 CaTblPolicy::AcceptGrantOnBehalf()
 {
+    if (UwbCapped())
+    {
+        ++m_oboRefused;
+        ++m_capRefused; // --maxActiveTier: a grant on behalf cannot be taken
+        return false;
+    }
     const bool hybrid = (m_config.mode == CA_TBL_MODE_FULL ||
                          m_config.mode == CA_TBL_MODE_NO_INTEGRITY ||
                          m_config.mode == CA_TBL_MODE_FIXED_THRESHOLD);
@@ -2482,7 +2500,7 @@ CaTblPolicy::StepImpl(double dt,
             m_deescalateCounter++;
             if (m_deescalateCounter >= m_config.nDeescalate)
             {
-                if (m_tier > CA_TBL_TIER_868)
+                if (m_tier > BottomTier())
                 {
                     m_tier = TierBelow(m_tier);
                     m_deescalations++;
@@ -3463,6 +3481,13 @@ CaTblPolicy::StepImpl(double dt,
         ++m_witnessAbsorbed;
         d.witnessAbsorbed = true;
     }
+    // --maxActiveTier=2 (UWB-off ablation): the last suppressor. It refuses a step from 2.4 GHz into UWB that the rule
+    // wanted and never creates one, so with the cap at 3 (default) this block is not entered and nothing changes.
+    if (UwbCapped() && wantEscalate && m_tier >= CA_TBL_TIER_2P4)
+    {
+        wantEscalate = false;
+        ++m_capRefused;
+    }
     // DC-4: a Case D cycle has a live covariance and is not a blind cycle, so it takes the
     // normal escalation decision below and does not count toward demotion.
     if (dynamic && !activeDelivered && !caseD && !(queryHook && wantEscalate))
@@ -3488,7 +3513,7 @@ CaTblPolicy::StepImpl(double dt,
         m_deescalateCounter++;
         if (nothingThere || m_deescalateCounter >= m_config.nDeescalate)
         {
-            if (m_tier > CA_TBL_TIER_868)
+            if (m_tier > BottomTier())
             {
                 // Applied on the BLIND path only. The healthy-demotion branch below
                 // steps down because things are going well, and stepping one tier at
@@ -3497,7 +3522,7 @@ CaTblPolicy::StepImpl(double dt,
                 // has nothing, so any intermediate tier that also has nothing is pure
                 // blind cost on the way to the floor.
                 int target = static_cast<int>(TierBelow(m_tier));
-                if (m_config.multiStepDemote && !m_config.skipTier2)
+                if (m_config.multiStepDemote && !m_config.skipTier2 && !m_config.skipTier1)
                 {
                     target = static_cast<int>(CA_TBL_TIER_868);
                     for (int k = static_cast<int>(m_tier) - 1;
@@ -3578,7 +3603,7 @@ CaTblPolicy::StepImpl(double dt,
 
         if (m_deescalateCounter >= m_config.nDeescalate)
         {
-            if (m_tier > CA_TBL_TIER_868)
+            if (m_tier > BottomTier())
             {
                 m_tier = TierBelow(m_tier);
                 m_deescalations++;
