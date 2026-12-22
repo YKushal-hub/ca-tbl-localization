@@ -9,6 +9,7 @@ paired bootstrap are uwboff_analyse.py's. All differences are variant - FULL, so
 usage: tier_ablation_analyse.py <uwboff outdir> <tier-ablation outdir>
 """
 import csv, filecmp, math, os, sys
+from multiprocessing import Pool
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import camp_spec_analyse as cs  # noqa: E402
@@ -43,13 +44,21 @@ def verify(o1, o2, st, problems):
     return good
 
 
+def load(a):
+    P = []
+    return ub.load(*a, P), P
+
+
 def main():
     o1, o2 = sys.argv[1:3]
     P, D = [], {}
+    jobs = {(st, lab): (o1 if lab in ("full", "no-UWB") else o2, st, v, arm) for st in ub.SITES for lab, v, arm in [("full", "FULL", "ca_tbl_full")] + VAR}
+    with Pool(6) as pool:
+        L = dict(zip(jobs, pool.map(load, jobs.values(), chunksize=1)))
     for st in ub.SITES:
-        D[st, "full"] = ub.load(o1, st, "FULL", "ca_tbl_full", P)
-        for lab, v, arm in VAR:
-            D[st, lab] = ub.load(o1 if lab == "no-UWB" else o2, st, v, arm, P)
+        for lab in ["full"] + [x[0] for x in VAR]:
+            D[st, lab], q = L[st, lab]
+            P += q
         leaks(o2, st, "NO24", "ca_tbl_two_tier", ("cycles_2p4", "tx_2p4"), P)
         leaks(o2, st, "NO868", "ca_tbl_no868", ("cycles_868", "tx_868"), P)
     nv = sum(verify(o1, o2, st, P) for st in ub.SITES)
