@@ -65,3 +65,21 @@ run, whatever it says.
   column). The second campaign is therefore not blind.
 - **Second campaign.** All 369 runs again, from one new frozen binary, with `scripts/tier_ablation_run.sh` and `scripts/tier_ablation_analyse.py` unchanged. The no-2.4 and VERIFY traces
   must equal the first campaign's byte for byte. Both campaigns are reported.
+
+## Result (appended 2026-12-22, after the last cell of the second campaign)
+
+Second campaign: 369 of 369 runs exit 0, binary aac981391 dirty 0. Independence check 9 of 9 cells identical. One problem line, the expected one (no-2.4, CREW15 seed 2407, one frame of
+0.7 mJ on one subject). No no-868 run has an active cycle or transmit energy on 868 MHz on any subject (0 of 180; 39 of 180 in the first campaign). Every output file of the no-2.4
+and VERIFY runs equals the first campaign's byte for byte, apart from `run.log` and `run_id.txt`, which name the output folder and binary.
+
+**V1 HOLDS (8 of 9 cells). V2 FAILS (0 of 9). V3 FAILS (3 of 9). V4 FAILS (no cell in any column).** The first campaign gave the same four verdicts. Its void no-868 runs differ from the
+second's in at least one trace or summary in 163 of 180 cases, but the no-868 averages move only in the last printed digit, so the start-up fault did not decide anything.
+
+- **V1.** Without 2.4 GHz the searcher arrives in 15 of 180 runs against 121 with all three radios. The mean delay is 770 to 2384 s in eight cells (a run that never arrives counts as
+  4200 s, so these are floors). CLUS3MUL has the opposite sign, -402 s [-739, -107]: there FULL never arrives and no-2.4 does in 5 of 20.
+- **V2.** Reversed: no-868 uses 37.5 to 48.4 % less than FULL. The registered reasoning missed that FULL ranges on both LoRa radios in every cycle, as noted before the first cell.
+- **V3.** Later by more than 120 s in four cells (ROAD1 +1064, RAND3 +1091, ROAD3F4 +311, ROAD3 +178 s; all four intervals exclude 0) and earlier in two (CREW10 -126, interval includes 0;
+  CREW15 -462 [-941, -76]). By the registered reading 868 MHz is needed for first contact; that holds in the four road and random cells, not with 10 or 15 workers nearby.
+- **V4.** No variant is worse by 1 m with its interval above 0. The no-2.4 column is empty because it has at most 5 arrivals in any cell: a failure to arrive, not evidence of accuracy.
+
+Full tables, the UWB-off result beside these, and what may be claimed: `report/TIER_ABLATION_RESULTS.md`.
