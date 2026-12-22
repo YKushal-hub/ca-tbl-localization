@@ -7956,7 +7956,11 @@ RunArm(CaTblPolicyMode armMode,
     // so the arm keeps every advantage the adopted arm's anchors give it; the subject's own request for UWB goes out
     // on its 868 MHz radio. These choices favour the two-tier arm or leave it level; none handicaps it.
     const bool twoTier = (armMode == CA_TBL_MODE_TWO_TIER);
-    const CaTblPolicyMode mode = twoTier ? CA_TBL_MODE_NO_INTEGRITY : armMode;
+    // ca_tbl_no868 (DD 93, by name only): the same rule on a node with no 868 MHz radio. Mapped like the two-tier arm; see
+    // report/PREREG_TIER_ABLATION.md. Field nodes' 868 MHz radio is never woken, ranged or billed awake (`no868` guards below);
+    // gateway and finder radios are not touched.
+    const bool no868 = (armMode == CA_TBL_MODE_NO_868);
+    const CaTblPolicyMode mode = (twoTier || no868) ? CA_TBL_MODE_NO_INTEGRITY : armMode;
     SpecOptions specTwoTier = specIn; // a copy for every arm; only the two-tier arm changes it
     if (twoTier)
     {
@@ -8252,6 +8256,7 @@ RunArm(CaTblPolicyMode armMode,
     CaTblPolicyConfig pcfg;
     pcfg.mode = mode;
     pcfg.skipTier2 = twoTier;
+    pcfg.skipTier1 = no868;
     pcfg.maxActiveTier = g_maxActiveTier;            // MT-1 (3 = off)
     pcfg.mahalUseR = mahalUseR;
     pcfg.uwbFutilityCycles = g_uwbFutilityCycles;   // DD 46 (0 = off)
@@ -10812,7 +10817,8 @@ RunArm(CaTblPolicyMode armMode,
         {
             if (nodeMac[ti] != nullptr)
             {
-                nodeMac[ti]->SetAsleep(!(FuseTierOn(mode, ti) || ti == static_cast<int>(t0) ||
+                nodeMac[ti]->SetAsleep((no868 && ti == static_cast<int>(CA_TBL_TIER_868)) ||
+                                       !(FuseTierOn(mode, ti) || ti == static_cast<int>(t0) ||
                                          (hybrid0 && t0 != CA_TBL_TIER_868 &&
                                           ti == CA_TBL_TIER_868) ||
                                          (spec.loraDualBase && hybrid0 &&
@@ -12927,7 +12933,7 @@ RunArm(CaTblPolicyMode armMode,
                 {
                     ex.tdoa->BeginCycle(); // row 55: stamps belong to this cycle's exchange
                 }
-                const bool floorOn = hybridS && act != CA_TBL_TIER_868;
+                const bool floorOn = hybridS && act != CA_TBL_TIER_868 && !no868;
                 const Time atS = sround->Burst(now, pt);
                 const double atSec = sround->BurstS(t, pt);
                 size_t addressedActive = 0;
@@ -14035,7 +14041,8 @@ RunArm(CaTblPolicyMode armMode,
                     const bool awake = (FuseTierOn(mode, k) || (tr == act) ||
                                         (floorOn && tr == CA_TBL_TIER_868) ||
                                         (dualS && tr != CA_TBL_TIER_UWB && !(twoTier && tr == CA_TBL_TIER_2P4))) &&
-                                       !(stillQuietS && tr == CA_TBL_TIER_868); // DD 50: asleep on a skipped cycle
+                                       !(stillQuietS && tr == CA_TBL_TIER_868) &&
+                                       !(no868 && tr == CA_TBL_TIER_868); // DD 50: asleep on a skipped cycle
                     if (mesh)
                     {
                         const double air = mm->GetRebroadcastAirtimeS();
@@ -14088,7 +14095,8 @@ RunArm(CaTblPolicyMode armMode,
                     if (mesh)
                     {
                         const bool floorNext = hybridS && ds.nextTier != CA_TBL_TIER_868;
-                        mm->SetAsleep(!(FuseTierOn(mode, k) ||
+                        mm->SetAsleep((no868 && k == static_cast<int>(CA_TBL_TIER_868)) ||
+                                      !(FuseTierOn(mode, k) ||
                                         k == static_cast<int>(ds.nextTier) ||
                                         (floorNext && k == CA_TBL_TIER_868) ||
                                         (dualS && k != static_cast<int>(CA_TBL_TIER_UWB) &&
@@ -14276,7 +14284,7 @@ RunArm(CaTblPolicyMode armMode,
                                     biasActive ? spec.injectAntennaLossDb : 0.0);
         }
 
-        const bool runFloor = hybridArm && (active != CA_TBL_TIER_868);
+        const bool runFloor = hybridArm && (active != CA_TBL_TIER_868) && !no868;
 
         // FLOOR RANGING ON DEMAND -- the P1 mechanism, off by default.
         //
@@ -15085,7 +15093,7 @@ RunArm(CaTblPolicyMode armMode,
             const bool skip868 = ((spec.dualBase868OnNeed || spec.hold24AfterK > 0) && active == CA_TBL_TIER_2P4 &&
                                   activeMeas.size() >= 3) ||
                                  (active != CA_TBL_TIER_868 && benefitSkip868(kBenefitTag0Key, policy, activeMeas));
-            if (active != CA_TBL_TIER_868 && !floorRanged && !skip868 &&
+            if (active != CA_TBL_TIER_868 && !floorRanged && !skip868 && !no868 &&
                 preemptTier != static_cast<int>(CA_TBL_TIER_868))
             {
                 floorMeas = rangeTier(CA_TBL_TIER_868);
@@ -15995,7 +16003,8 @@ RunArm(CaTblPolicyMode armMode,
             {
                 if (nodeMac[ti] != nullptr)
                 {
-                    nodeMac[ti]->SetAsleep(!(FuseTierOn(mode, ti) ||
+                    nodeMac[ti]->SetAsleep((no868 && ti == static_cast<int>(CA_TBL_TIER_868)) ||
+                                           !(FuseTierOn(mode, ti) ||
                                              ti == static_cast<int>(d.nextTier) ||
                                              (floorNext && ti == CA_TBL_TIER_868) ||
                                              (spec.loraDualBase && hybridArm &&
@@ -16679,10 +16688,11 @@ RunArm(CaTblPolicyMode armMode,
         for (int tierIdx = 0; tierIdx < CA_TBL_TIER_COUNT; ++tierIdx)
         {
             const CaTblTier tr = static_cast<CaTblTier>(tierIdx);
-            const bool wasAwake = FuseTierOn(mode, tierIdx) || (tr == active) ||
-                                  (runFloor && tr == CA_TBL_TIER_868) ||
-                                  (spec.loraDualBase && hybridArm && tr != CA_TBL_TIER_UWB &&
-                                   (tr != CA_TBL_TIER_2P4 || tag0Wake24));
+            const bool wasAwake = !(no868 && tr == CA_TBL_TIER_868) &&
+                                  (FuseTierOn(mode, tierIdx) || (tr == active) ||
+                                   (runFloor && tr == CA_TBL_TIER_868) ||
+                                   (spec.loraDualBase && hybridArm && tr != CA_TBL_TIER_UWB &&
+                                    (tr != CA_TBL_TIER_2P4 || tag0Wake24)));
             if (mesh && nodeMac[tierIdx] != nullptr)
             {
                 // NW-0. Under mesh links the node relays others' floods on its awake radios;
@@ -21122,7 +21132,10 @@ main(int argc, char* argv[])
                  "covers LoRa on both of its bands, not only 868 MHz RSSI and TDoA. "
                  "'ca_tbl_two_tier' (by name only): the adopted decision rule on a node with no "
                  "2.4 GHz radio -- 868 MHz to UWB directly, UWB back to 868 MHz, the dual base off "
-                 "-- so tier 2's necessity is tested rather than argued from reach.",
+                 "-- so tier 2's necessity is tested rather than argued from reach. "
+                 "'ca_tbl_no868' (by name only, DD 93): the same rule on a node with no 868 MHz "
+                 "radio -- it starts on 2.4 GHz, escalates 2.4 GHz to UWB, demotes UWB to 2.4 GHz, "
+                 "the 868 MHz leg of the dual base off.",
                  armsArg);
     cmd.AddValue("injectRangeBias",
                  "S7-lite: metres of COMMON-MODE range bias added to every tier-2 "
@@ -25175,6 +25188,11 @@ main(int argc, char* argv[])
             if (!found && name == CaTblPolicyModeName(CA_TBL_MODE_FUSE_LORA))
             {
                 arms.push_back(CA_TBL_MODE_FUSE_LORA); // by name only: 'all' is unchanged
+                found = true;
+            }
+            if (!found && name == CaTblPolicyModeName(CA_TBL_MODE_NO_868))
+            {
+                arms.push_back(CA_TBL_MODE_NO_868); // by name only: 'all' is unchanged
                 found = true;
             }
             if (!found && name == CaTblPolicyModeName(CA_TBL_MODE_TWO_TIER))

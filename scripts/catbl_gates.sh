@@ -2494,6 +2494,19 @@ esac
 bash scripts/max_active_tier_gate_selftest.sh "$WORK/g200st" || fail G200 "G200 negative fixtures"
 finish G200
 
+# ---------------- G201: the no-868 ablation arm (ca_tbl_no868, DD 93; report/PREREG_TIER_ABLATION.md). By arm name only: with it unselected the binary is
+# byte-identical to a reference (T1_REF; without one N0r and N1r are NOT RUN, not PASS); the arm gives zero subject tier-1 cycles and still reaches UWB, with a
+# positive control that ca_tbl_full does use tier 1. Exit 2 (a run failed or wrote nothing) is ERROR, not FAIL. Negative fixtures in scripts/no868_gate_selftest.sh.
+printf '\n--- G201 no-868 arm (DD 93) ---\n'
+bash scripts/no868_gate.sh "$PWD/build/scratch/ns3.47-ca_tbl_causal_sim-optimized" "$WORK/g201"
+case $? in
+    0) ;;
+    1) fail G201 "no-868 arm: a check failed" ;;
+    *) gerror G201 "no-868 gate could not run" ;;
+esac
+bash scripts/no868_gate_selftest.sh "$WORK/g201st" || fail G201 "G201 negative fixtures"
+finish G201
+
 # ------------------------------------------------------------------ summary
 printf '\n\n================ GATE SUMMARY (seed=%s duration=%s) ================\n' "$SEED" "$DUR"
 SUITE_BAD=0

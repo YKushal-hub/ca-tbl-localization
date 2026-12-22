@@ -124,6 +124,8 @@ CaTblPolicyModeName(CaTblPolicyMode mode)
         return "lora_fusion";
     case CA_TBL_MODE_TWO_TIER:
         return "ca_tbl_two_tier";
+    case CA_TBL_MODE_NO_868:
+        return "ca_tbl_no868";
     default:
         return "unknown";
     }
@@ -1162,7 +1164,7 @@ CaTblPolicy::Configure(const CaTblPolicyConfig& config)
     }
     else
     {
-        m_tier = CA_TBL_TIER_868;
+        m_tier = BottomTier();
     }
 }
 
@@ -2498,7 +2500,7 @@ CaTblPolicy::StepImpl(double dt,
             m_deescalateCounter++;
             if (m_deescalateCounter >= m_config.nDeescalate)
             {
-                if (m_tier > CA_TBL_TIER_868)
+                if (m_tier > BottomTier())
                 {
                     m_tier = TierBelow(m_tier);
                     m_deescalations++;
@@ -3511,7 +3513,7 @@ CaTblPolicy::StepImpl(double dt,
         m_deescalateCounter++;
         if (nothingThere || m_deescalateCounter >= m_config.nDeescalate)
         {
-            if (m_tier > CA_TBL_TIER_868)
+            if (m_tier > BottomTier())
             {
                 // Applied on the BLIND path only. The healthy-demotion branch below
                 // steps down because things are going well, and stepping one tier at
@@ -3520,7 +3522,7 @@ CaTblPolicy::StepImpl(double dt,
                 // has nothing, so any intermediate tier that also has nothing is pure
                 // blind cost on the way to the floor.
                 int target = static_cast<int>(TierBelow(m_tier));
-                if (m_config.multiStepDemote && !m_config.skipTier2)
+                if (m_config.multiStepDemote && !m_config.skipTier2 && !m_config.skipTier1)
                 {
                     target = static_cast<int>(CA_TBL_TIER_868);
                     for (int k = static_cast<int>(m_tier) - 1;
@@ -3601,7 +3603,7 @@ CaTblPolicy::StepImpl(double dt,
 
         if (m_deescalateCounter >= m_config.nDeescalate)
         {
-            if (m_tier > CA_TBL_TIER_868)
+            if (m_tier > BottomTier())
             {
                 m_tier = TierBelow(m_tier);
                 m_deescalations++;
