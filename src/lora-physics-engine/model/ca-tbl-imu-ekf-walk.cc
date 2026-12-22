@@ -332,6 +332,7 @@ CaTblImuEkf::WinSolveWalk()
     std::vector<double> H(static_cast<size_t>(n) * n), g(n);
     double cost = 0.0;
     int nres = 0;
+    bool motOnly = false; // DD 79 v10 C4: build() evaluates only the motion terms (odometry incl. dwell, heading walk, magnetometer)
     auto add = [&](double res, const int* id, const double* jac, int m, double var) {
         const double w = 1.0 / var;
         cost += res * res * w;
@@ -345,6 +346,7 @@ CaTblImuEkf::WinSolveWalk()
             }
         }
     };
+    bool usePrior = true; // DD 79 (v5): the mirror test compares the window's own likelihood, without the history prior
     auto build = [&](const std::vector<double>& v) {
         std::fill(H.begin(), H.end(), 0.0);
         std::fill(g.begin(), g.end(), 0.0);
@@ -392,6 +394,7 @@ CaTblImuEkf::WinSolveWalk()
                     }
                 }
             }
+            if (!motOnly) // DD 79 v10: ranges are not motion terms
             for (const auto& r : c.ranges)
             {
                 double qx = r.ax, qy = r.ay;
@@ -426,6 +429,7 @@ CaTblImuEkf::WinSolveWalk()
                 const double jac[2] = {1.0, true ? 0.0 : tau[k]};
                 add(nu, id, jac, 2, c.magR);
             }
+            if (!motOnly) // DD 79 v10: fixes are not motion terms
             for (const auto& f : c.fixes)
             {
                 // A 2-D fix with covariance R: whiten by R's Cholesky factor (lower, l00 l10 l11).
@@ -441,7 +445,7 @@ CaTblImuEkf::WinSolveWalk()
                 add(w1, id, j1, 2, 1.0);
             }
         }
-        if (m_winPriorOn)
+        if (m_winPriorOn && usePrior)
         {
             const int kp = static_cast<int>(pmap.size());
             std::vector<double> dd(kp);
@@ -462,19 +466,19 @@ CaTblImuEkf::WinSolveWalk()
                 cost += dd[i] * Ld + 2.0 * m_winPriorBeta[i] * dd[i];
             }
         }
-        if (m_winBiasSigma > 0.0)
+        if (!motOnly && m_winBiasSigma > 0.0)
         {
             const int id[1] = {iB};
             const double jac[1] = {1.0};
             add(b, id, jac, 1, m_winBiasSigma * m_winBiasSigma);
         }
-        if (m_winScaleSigma > 0.0)
+        if (!motOnly && m_winScaleSigma > 0.0)
         {
             const int id[1] = {iS};
             const double jac[1] = {1.0};
             add(s, id, jac, 1, m_winScaleSigma * m_winScaleSigma);
         }
-        for (int f = 0; f < F; ++f)
+        for (int f = 0; !motOnly && f < F; ++f) // DD 79 v10: the offset prior is not a motion term
         {
             for (int ax = 0; ax < 2; ++ax)
             {
@@ -628,6 +632,104 @@ CaTblImuEkf::WinSolveWalk()
     }
     ++m_winSolves;
     m_winLastRms = nres > 0 ? std::sqrt(c0 / nres) : 0.0;
+    // DD 79 --acquireMirrorTest (v5): v4's likelihood-ratio test (WinSolve), here in the DD 59 smoother, which is the solver every
+    // --ekf5WindowThetaWalk run uses; v4 sat only in WinSolve and was never reached under it (DEV_PLAN_741, v4 result). Every 20th
+    // full-window solve: solve the window on its own terms (no history prior) from its trajectory and from that trajectory's positions
+    // reflected across the total-least-squares line through the window's anchors (headings stay the IMU's), and reflect the filter if
+    // the reflected cost is lower by more than the k-th test's threshold (v6: alpha spending, MirrorDecide; v5 used a flat
+    // chi2_1(0.999) = 10.83).
+    if (m_mirOn && W >= m_winW && (++m_mirCount % 20) == 0) // row MIR-STRIDE
+    {
+        // DD 79 v8: joint-mirror line and one-sided C2' (MirrorLine).
+        double nx = 0.0, ny = 0.0, lc = 0.0;
+        bool ambiguous = false;
+        std::vector<double> offB;
+        if (!MirrorLine(fidx, iC, x, W, nx, ny, lc, ambiguous, offB))
+        {
+            return;
+        }
+        if (!ambiguous)
+        {
+            ++m_mirSkipAmb;
+            return;
+        }
+        auto lm = [&](std::vector<double>& v) {
+            double lam = 1e-3; // row MIR-LM
+            build(v);
+            double cc = cost;
+            for (int it = 0; std::isfinite(cc) && it < 20; ++it) // row MIR-LM
+            {
+                std::vector<double> A = H;
+                for (int i = 0; i < n; ++i)
+                {
+                    A[static_cast<size_t>(i) * n + i] += lam * std::max(A[static_cast<size_t>(i) * n + i], 1e-9); // row MIR-LM
+                }
+                std::vector<double> dx(g);
+                if (!CholDense(A, n))
+                {
+                    lam *= 10.0; // row MIR-LM
+                    continue;
+                }
+                CholSolve(A, n, dx);
+                std::vector<double> vn(v);
+                double maxStep = 0.0;
+                for (int i = 0; i < n; ++i)
+                {
+                    vn[i] -= dx[i];
+                    maxStep = std::max(maxStep, std::fabs(dx[i]));
+                }
+                std::vector<double> Hs = H, gs = g;
+                build(vn);
+                if (std::isfinite(cost) && cost < cc)
+                {
+                    v.swap(vn);
+                    cc = cost;
+                    lam = std::max(lam / 10.0, 1e-9); // row MIR-LM
+                    if (maxStep < 1e-3) // row MIR-LM
+                    {
+                        break;
+                    }
+                }
+                else
+                {
+                    H.swap(Hs);
+                    g.swap(gs);
+                    lam *= 10.0; // row MIR-LM
+                    if (lam > 1e8) // row MIR-LM
+                    {
+                        break;
+                    }
+                }
+            }
+            return cc;
+        };
+        usePrior = false;
+        std::vector<double> va(x), vb(x);
+        for (int k = 0; k < W; ++k)
+        {
+            const double sd = nx * vb[2 * k] + ny * vb[2 * k + 1] + lc;
+            vb[2 * k] -= 2.0 * sd * nx;
+            vb[2 * k + 1] -= 2.0 * sd * ny;
+        }
+        for (size_t i = 0; i < offB.size(); ++i) // DD 79 v8: the finders' effective positions are reflected too
+        {
+            vb[iC + i] = offB[i];
+        }
+        const double ca = lm(va);
+        const double cb = lm(vb);
+        motOnly = true; // DD 79 v9/v10 C4: motion terms at each solution (history prior already off)
+        build(va);
+        const double ma = cost;
+        build(vb);
+        const double mb = cost;
+        motOnly = false;
+        usePrior = true;
+        if (MirrorAccept(va, vb, W, nx, ny, lc, ca, cb, ma, mb)) // DD 79 v7: C3, then v6's alpha spending
+        {
+            ++m_mirFlips;
+            ReflectAcross(nx, ny, lc); // clears the window: its trajectory was the other root's
+        }
+    }
 }
 
 } // namespace ns3

@@ -11,13 +11,50 @@ the method in three steps, and what the evaluation supports). **Open console** (
 console below; **Overview** in the console's header goes back. The two are one HTML file and one script; the
 console's script is unchanged except for the three fills in `draw()` that paint the map background and grid.
 
-The look is glass surfaces over a deep blue field, with soft raised and inset controls. `ui/static/` holds
-`app.css` (console), `landing.css` and `landing.js` (overview, view routing, the 3D hero scene and the small
-console mark) and `vendor/three.min.js` (three.js 0.128.0, MIT, licence beside it). `server.py` serves that
-directory and nothing else. The 3D scenes fall back to a CSS drawing without WebGL, stop when the console is open
-or the tab is hidden, and honour `prefers-reduced-motion`. The overview's reach figures come from `/api/ranges`
-(the simulator's `--probe`, default configuration); its evaluation figures are the paper's evaluated
-configuration (PRESET-5) and are labelled as such.
+The look is a night field table: blue-black slate, warm paper text and one lamp-amber accent, used only for the primary
+action and the focus ring. Colour is otherwise kept for data (gateway blue, searcher green, lost node red, relay violet,
+camp amber, and the three tier colours). The console is a top bar (scenario buttons, Start, Stop, a Panel toggle), the map,
+and a side panel with five tabs, one pane visible at a time: **Place** (drag items onto the map), **Run** (camp, search
+nodes, map size, duration, seed), **Network** (the four switches), **View** (playback options, the legend, the range
+test) and **Nodes** (click one for its packet log). The status line sits under the tabs; click it to read all of it. The
+overview is a serif-led page: the headline and a full-width schematic, then four numbered sheets (radios on a log-scale
+reach chart with a table, the method in three steps, the console with a real screenshot, and the evidence as a dot plot
+against the 0.95 requirement). `ui/static/` holds `app.css` (tokens and the console), `landing.css` (overview) and
+`landing.js` (view routing, tabs, panel toggle, measured reach, one effect); `static/console.png` is a screenshot of this
+console during a run. Depth is a system, not decoration: one light source above, and every surface is on one of five levels (the page and map;
+sunken wells for inputs, the status line and chart tracks; elev-1 resting surfaces; elev-2 raised controls and bars; elev-3
+floating objects such as the schematic and the screenshot; elev-4 overlays). Each raised level is two or three stacked,
+slate-tinted shadows plus a 1 px light edge, interactive things rise one level on hover, and large surfaces take a soft
+gradient from the light and a grain of about 2.5 %. On the overview the sheets are plates, the first slides under the
+schematic, and the console screenshot has a second window stacked behind it. On the console the map has a vignette and
+the top bar and side panel cast onto it. There are no external fonts or libraries and no WebGL. Tokens are at the top of `app.css`: OKLCH
+colour roles with hex fallbacks, a 4 px spacing scale, three radii, three elevation levels, three durations. The one effect
+is a flashlight over the overview's schematic: at rest the picture is fully lit; while a fine pointer is over it the lights
+go down and the pointer is the lamp; when the pointer leaves, everything comes back. Touch and reduced motion get no
+effect, and a button turns it off. All of its content is in the DOM. The console has no decorative effect. `server.py`
+serves that directory and nothing else. The overview's reach figures come from `/api/ranges` (the simulator's `--probe`,
+default configuration); its evaluation figures are the paper's evaluated configuration (PRESET-5) and are labelled as such.
+
+## Rubble (collapse) scenarios and the 3-D view
+
+Two extra scenario buttons in the top bar, **Collapse - 20 workers** and **Collapse - 1 worker**, run the simulator's collapse World (`--collapse`, DD 39,
+`docs/HANDOFF_COLLAPSE_MULTIWORKER.md` section 6.1): workers buried 0.5 to 3.5 m under a 30 m by 30 m pile that is 3.66 m high, four stations round it on 15 m
+masts, and two searchers on top. The 1-worker run uses `PIN_ONE_WORKER` from `scripts/preset_pins.sh`. The footprint, height and depth range are that document's
+placeholders, not sourced scenario choices. The three existing scenarios and the 2-D map are unchanged; a collapse run shows the pile's footprint on the 2-D map too.
+
+A collapse run opens in **3D** (the 2D / 3D switch is at the top right of the map; **2D** is the same map as for every other scenario):
+- the pile in layers, one band per 0.5 m, coloured by the rubble loss accumulated from the top at the band you pick (868 MHz, 2.44 GHz or UWB; dB per metre and the
+  total are printed on the view); drag to orbit, scroll to zoom, **Reset** returns the camera;
+- each buried worker as a solid marker at its true depth, with a dashed line up to the surface; the marker's colour is the radio its device is using this cycle;
+- each worker's estimate as a ring on the surface, joined to the true place by a line (green within 25 m, amber beyond). The filters are two-dimensional: depth is not estimated;
+- the searchers walking on top with their trails, the stations on their masts, and the packets of the current cycle (**View** tab: "Show this moment's packets");
+- a **side view** (x against depth, looking along y): depth to scale, stretched vertically (the factor is printed), workers at their depth, the loss scale below.
+
+Heights are drawn x3 by default so the layers can be seen; **Heights** switches to x1, true scale (the pile then looks flat). Ground truth and belief are never mixed:
+the layer colours and solid markers are the World, the rings are what the devices think.
+The geometry comes from the simulator: with `--collapse --vizEvents` it writes a `"collapse"` object (the pile and every worker's true place) into `deployment.json` (DD 81);
+the page reads each worker's estimate from the run's `subjtrace_*` files. The rubble loss per metre is computed in `static/view3d.js` from the constants of
+`ca-tbl-rubble-world.cc`; it must be kept in step with that file.
 
 ## Run it
 

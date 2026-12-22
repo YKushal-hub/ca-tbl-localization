@@ -37,7 +37,7 @@ r80 is the distance at which 80 % of probe trials deliver. Mean terms of the los
 | SF / BW | SF7 / 125 kHz | same |
 | sensitivity | −123 dBm; effective −124.5 dBm whenever the link was already receiving (hysteresis 1.5 dB, outside the loss sum) | `lora-physics-parameters.cc:391,401` |
 | maximum total loss | 137 dB (138.5 with hysteresis) | 14 − (−123) |
-| antenna gain | 0 dBi both ends: `antennaGainDb` computed then zeroed | `lora-physics-engine.cc:340-341` (CLAUDE.md §5) |
+| antenna gain | 0 dBi both ends: `antennaGainDb` computed then zeroed | `lora-physics-engine.cc:340-341` (RULES.md §5) |
 | heights | probe anchors 15 m (gateway height Normal(30, 10) in the parameters), node 1 m. **They do not enter the loss** outside RuralOpen with two-ray enabled: `ComputePathLossDb` is log-distance from d0 = 1 m, heights only reach the terrain obstruction term | `lora-propagation-submodule.cc:10-46`, `lora-two-ray-ground-submodule.cc:11` |
 | path-loss model | log-distance, FSPL(1 m) = 31.2 dB, exponent n ~ Normal(2.3, 0.1) in RuralForested (2.2 open, 2.75 suburban; **OURS**, not from Petäjäjärvi: CONTEXT_PACK PROV-01) | `lora-physics-parameters.cc:21-35` |
 | shadowing | SD ~7 dB, mean 0; fading mean ~1.3 dB (SD 3.9); sets the delivery curve's width (margin SD 9.7 dB at 250 m, 12.9 at 2 km) | probe_terms |
@@ -52,7 +52,7 @@ r80 is the distance at which 80 % of probe trials deliver. Mean terms of the los
 | 2000 | 107.1 | 12.2 | 3.0 | 1.5 | 0.8 | 124.6 | 123.5 | 0.86 | 12.9 |
 | 3000 | 111.4 | 12.2 | 4.8 | 1.4 | 1.5 | 131.5 | 130.6 | 0.71 | 14.1 |
 
-The 1.1-1.3 dB by which the sum of terms exceeds the margin-implied loss is the hysteresis term (CLAUDE.md §5). r80 (2400 m) is where
+The 1.1-1.3 dB by which the sum of terms exceeds the margin-implied loss is the hysteresis term (RULES.md §5). r80 (2400 m) is where
 the mean margin (about 11 dB) equals 0.84 x the margin SD (about 13 dB): the engine is internally consistent.
 
 **How the environment class enters** (probe seed 361-364 mean r80, 868 MHz / 2.4 GHz / UWB, metres):
@@ -303,7 +303,7 @@ improves it. I have not diagnosed why (NLOS-biased 2.4 GHz ranges are the obviou
 
 `bash scripts/catbl_gates.sh` run once, unpiped, from this worktree after both campaigns, seed 7, 3600 s: **136 of 141 gates PASS, 5 FAIL; log `~/ns/catbl-work/limits_2026-11-14/suite.log`**.
 `git status --porcelain` before and after the suite is identical (no tracked file modified). G167 (the new gate, with its 12 negative fixtures) PASSES, as does G3
-(which CLAUDE.md lists as red by design: it is green on this tree).
+(which the local rules file then listed as red by design: it is green on this tree).
 
 | gate | result | cause |
 |---|---|---|
@@ -313,7 +313,7 @@ improves it. I have not diagnosed why (NLOS-biased 2.4 GHz ranges are the obviou
 | G157 | FAIL | "the inert fixture was called effective: the comparison cannot see 'no effect'" |
 | G165 | FAIL | the real run set fails one check: steering-entry age median 15.0 s with the feature, 30.0 s without, required `< off / 2` (15.0), a boundary tie; its selftest then reports 1 fixture not as expected (P0) |
 
-G93, G157 and G165 are not on CLAUDE.md's list of known reds; they are attributed below by re-running them on the base commit.
+G93, G157 and G165 are not on the local rules file's list of known reds; they are attributed below by re-running them on the base commit.
 
 ## Gate attribution
 

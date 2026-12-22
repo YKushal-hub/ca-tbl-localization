@@ -18,6 +18,7 @@ Standard library only. Run from anywhere:
 """
 import argparse
 import csv
+import gzip
 import io
 import json
 import os
@@ -31,7 +32,7 @@ from urllib.parse import parse_qs, urlparse
 UI_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.realpath(os.path.join(UI_DIR, "static"))  # the only directory served as files
 STATIC_TYPES = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".txt": "text/plain; charset=utf-8",
-                ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2"}
+                ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2"}
 REPO = os.path.dirname(UI_DIR)
 RUNS_DIR = os.path.join(UI_DIR, "runs")  # NOT results/: that tree is tracked evidence
 SIM = os.path.join(REPO, "build", "scratch", "ns3.47-ca_tbl_causal_sim-optimized")
@@ -113,6 +114,10 @@ class Run:
         # so a stretch without fixes never holds the cycles back
         self.fix_tail = Tail(os.path.join(outdir, "fixset_%s" % sfx))
         self.fix_new = {}
+        self.sfx = sfx
+        self.worker_z = {}      # collapse: node id -> true z of a buried worker (from deployment.json)
+        self.collapse = None    # collapse: the World's geometry (deployment.json "collapse"), once written
+        self.subj_tails = {}    # collapse: id -> Tail of that worker's own trace (workers 2..N)
 
     def start(self):
         self.proc = subprocess.Popen(self.cmd, cwd=REPO, stdout=self.log, stderr=subprocess.STDOUT)
@@ -133,11 +138,31 @@ class Run:
                         self.deployment = json.load(open(p))
                     except ValueError:
                         pass  # still being written
+                    else:
+                        self.collapse = self.deployment.get("collapse")
+                        if self.collapse:
+                            for w in self.collapse["workers"]:
+                                self.worker_z[str(w["id"])] = w["z"]
+                                if w["id"] != 1:
+                                    key = "subj%d" % w["id"]
+                                    self.subj_tails[w["id"]] = Tail(os.path.join(
+                                        self.outdir, "subjtrace_%s_subj%d.csv" % (self.sfx[:-4], w["id"])))
+                                    self.max_ci[key] = -1
             dt = self.dt
             for r in self.tails["nodes"].read():
                 ci = int(round(float(r["t"]) / dt))
-                self.cyc(ci)["pos"][r["nodeId"]] = [round(float(r["x"]), 2), round(float(r["y"]), 2)]
+                p2 = [round(float(r["x"]), 2), round(float(r["y"]), 2)]
+                if self.collapse:  # a third value, z, only for collapse runs; the 2-D page ignores it
+                    p2.append(self.node_z(r["nodeId"], p2[0], p2[1]))
+                self.cyc(ci)["pos"][r["nodeId"]] = p2
                 self.max_ci["nodes"] = max(self.max_ci["nodes"], ci)
+            for wid, tail in self.subj_tails.items():  # collapse: every other worker's estimate and error
+                key = "subj%d" % wid
+                for r in tail.read():
+                    ci = int(round(float(r["t"]) / dt))
+                    self.cyc(ci).setdefault("est", {})[str(wid)] = [
+                        float(r["estX"]), float(r["estY"]), float(r["errM"]), tier_index(r.get("activeTier")), int(r["hadFix"])]
+                    self.max_ci[key] = max(self.max_ci[key], ci)
             for r in self.tails["trace"].read():
                 ci = int(round(float(r["t"]) / dt))
                 self.cyc(ci)["trace"] = {
@@ -152,6 +177,9 @@ class Run:
                     "escalated": int(r["escalated"]),
                     "deescalated": int(r["deescalated"]),
                 }
+                if self.collapse:  # worker 1 is the measured tag: its estimate joins the others'
+                    self.cyc(ci).setdefault("est", {})["1"] = [
+                        float(r["estX"]), float(r["estY"]), float(r["errM"]), tier_index(r.get("activeTier")), int(r["hadFix"])]
                 self.max_ci["trace"] = max(self.max_ci["trace"], ci)
             for r in self.tails["events"].read():
                 ci = int(float(r["t"]) / dt)
@@ -173,6 +201,17 @@ class Run:
                     "ageS": float(r["ageS"]), "fresh": r["freshness"],
                 })
                 self.max_ci["loctable"] = max(self.max_ci["loctable"], ci)
+
+    def node_z(self, nid, x, y):
+        """Height of node nid at (x, y), collapse runs only: a buried worker's own z, a searcher 1.5 m above the pile's
+        top inside its footprint (the simulator's CollapseStandZ), otherwise 1.5 m. Gateways are drawn by the page."""
+        z = self.worker_z.get(str(nid))
+        if z is not None:
+            return round(z, 2)
+        c = self.collapse
+        if abs(x) <= 0.5 * c["footX"] and abs(y) <= 0.5 * c["footY"]:
+            return round(c["pileH"] + c["carryH"], 2)
+        return c["carryH"]
 
     def done(self):
         return self.proc is not None and self.proc.poll() is not None
@@ -281,7 +320,64 @@ def probe_ranges():
         RANGES = {"state": "error", "error": str(e)}
 
 
+PINS_FILE = os.path.join(REPO, "scripts", "preset_pins.sh")
+COLLAPSE_BRACKETS = ("low", "central", "high")
+# The collapse World's geometry, exactly the working command in docs/HANDOFF_COLLAPSE_MULTIWORKER.md (section 6.1).
+# The footprint, pile height and depth range are PLACEHOLDERS there (pile height is row PILE-ALPHA), not sourced scenario
+# choices; the console says so next to the 3-D view.
+COLLAPSE_GEOMETRY = {"footX": 30.0, "footY": 30.0, "pileH": 3.66, "depthMin": 0.5, "depthMax": 3.5}
+
+
+def one_worker_pin():
+    """PIN_ONE_WORKER from scripts/preset_pins.sh, so the single-worker run uses the repository's own definition."""
+    with open(PINS_FILE, encoding="utf-8") as f:
+        for ln in f:
+            if ln.startswith("PIN_ONE_WORKER="):
+                return ln.split("=", 1)[1].strip().strip('"').split()
+    raise ValueError("PIN_ONE_WORKER not found in scripts/preset_pins.sh")
+
+
+def start_collapse_run(body, cfg):
+    """A collapse scenario (--collapse, DD 39): 20 or 1 buried workers under a rubble pile, four stations round it."""
+    if not os.path.exists(SIM):
+        raise ValueError("simulator binary not built: %s" % SIM)
+    n = int(cfg.get("workers", 20))
+    if n not in (1, 20):
+        raise ValueError("a collapse run has 1 or 20 workers")
+    bracket = cfg.get("bracket", "central")
+    if bracket not in COLLAPSE_BRACKETS:
+        raise ValueError("the rubble bracket must be low, central or high")
+    dur = float(body.get("duration", 600))
+    seed = int(body.get("seed", 5))
+    g = COLLAPSE_GEOMETRY
+    rid = time.strftime("%Y%m%d-%H%M%S")
+    outdir = os.path.join(RUNS_DIR, rid)
+    os.makedirs(outdir, exist_ok=True)
+    cmd = [SIM, "--arms=%s" % ARM, "--seed=%d" % seed, "--duration=%g" % dur,
+           "--specProfile=true", "--collapse=true",
+           "--collapseFootX=%g" % g["footX"], "--collapseFootY=%g" % g["footY"], "--collapsePileH=%g" % g["pileH"],
+           "--collapseDepthMin=%g" % g["depthMin"], "--collapseDepthMax=%g" % g["depthMax"],
+           "--collapseBracket=%s" % bracket,
+           "--boxHalf=50", "--gwRidge=false", "--baseCampFrac=0", "--nGateways=4", "--searchLaunchAtS=1",
+           "--relaySlots=false", "--trace=true", "--vizEvents=true", "--vizTablePeriodS=2.5",
+           "--outdir=%s" % outdir]
+    if n == 20:
+        cmd += ["--nTags=20", "--measuredSubjects=20",
+                "--identityQueryManifests=%s" % ",".join(str(i) for i in range(1, 21))]
+    else:
+        cmd += one_worker_pin()
+    run = Run(rid, outdir, cmd, 2.5)
+    run.config = {"boxHalf": 50, "duration": dur, "nFinders": 2, "finderRelays": 0, "baseCampFrac": 0, "camp": None,
+                  "prior": "unknown", "partyShare": False, "meshLinks": "star", "multiHop": False, "gatewayAsk": False,
+                  "lkp": None, "collapse": {"workers": n, "bracket": bracket, **g}}
+    run.start()
+    RUNS[rid] = run
+    return {"run": rid, "cmd": " ".join(cmd), "config": run.config}
+
+
 def start_run(body):
+    if body.get("collapse"):
+        return start_collapse_run(body, body["collapse"])
     gws = body.get("gateways") or []
     # The simulator's own rule (ca_tbl_causal_sim.cc: "at least 3 anchors per site are needed
     # for a 2D fix"; a fix steps on >= 3 ranges). --gwLayout=file itself accepts fewer.
@@ -434,27 +530,45 @@ def start_run(body):
     return {"run": rid, "cmd": " ".join(cmd), "config": run.config}
 
 
+# Headers every response carries. The page has one inline script and inline styles, so script and style allow
+# 'unsafe-inline'; nothing is loaded from another origin, nothing may frame the page, and the browser may not guess types.
+SECURITY_HEADERS = (
+    ("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+                                "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"),
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "no-referrer"),
+)
+COMPRESSIBLE = ("text/", "application/json", "image/svg+xml", "text/javascript")
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def send_json(self, obj, code=200):
-        b = json.dumps(obj, separators=(",", ":")).encode()
+    def send_body(self, b, kind, code=200, extra=()):
+        """One response: security headers, and gzip for text when the browser accepts it."""
+        enc = None
+        if len(b) > 512 and kind.startswith(COMPRESSIBLE) and "gzip" in (self.headers.get("Accept-Encoding") or ""):
+            b, enc = gzip.compress(b, 6), "gzip"
         self.send_response(code)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(b)))
+        if enc:
+            self.send_header("Content-Encoding", enc)
+            self.send_header("Vary", "Accept-Encoding")
+        for k, v in SECURITY_HEADERS + tuple(extra):
+            self.send_header(k, v)
         self.end_headers()
         self.wfile.write(b)
+
+    def send_json(self, obj, code=200):
+        self.send_body(json.dumps(obj, separators=(",", ":")).encode(), "application/json", code)
 
     def do_GET(self):
         u = urlparse(self.path)
         if u.path in ("/", "/index.html"):
-            b = open(os.path.join(UI_DIR, "index.html"), "rb").read()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(b)))
-            self.end_headers()
-            self.wfile.write(b)
+            self.send_body(open(os.path.join(UI_DIR, "index.html"), "rb").read(), "text/html; charset=utf-8",
+                           extra=(("Cache-Control", "no-cache"),))
             return
         if u.path.startswith("/static/"):
             # Files under ui/static only: the path is resolved and must stay inside it, and the type
@@ -464,13 +578,10 @@ class H(BaseHTTPRequestHandler):
             if not full.startswith(STATIC_DIR + os.sep) or kind is None or not os.path.isfile(full):
                 self.send_json({"error": "not found"}, 404)
                 return
-            b = open(full, "rb").read()
-            self.send_response(200)
-            self.send_header("Content-Type", kind)
-            self.send_header("Content-Length", str(len(b)))
-            self.send_header("Cache-Control", "no-cache")
-            self.end_headers()
-            self.wfile.write(b)
+            self.send_body(open(full, "rb").read(), kind, extra=(("Cache-Control", "no-cache"),))
+            return
+        if u.path == "/api/collapse":
+            self.send_json({"geometry": dict(COLLAPSE_GEOMETRY, mastH=15, carryH=1.5)})
             return
         if u.path == "/api/ranges":
             self.send_json(RANGES)

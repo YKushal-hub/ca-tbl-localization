@@ -434,7 +434,9 @@ finish G12
 # ------------------------ G11: the propagation study, under the gates
 # Wired in 2026-09-02, after validate.py was rebuilt to COMPUTE the link budget rather
 # than read it from the probe. It is RED, for an accuracy reason and not a
-# construction one: the model omits foliage loss, which the engine applies. The
+# construction one: the model leaves out terms the engine applies (foliage density
+# x0.8, terrain, IQ degradation; TECH_DEBT J.1, R.7). It has carried foliage itself
+# since e984476a2, so "the model omits foliage" is no longer the reason. The
 # precedent is G6, which sat red by design with its remedy recorded beside it.
 # The propagation sweeps stay blocked while it is red -- that is the point.
 printf '\n--- G11 propagation study: corpus, reconciliation, tracking ---\n'
@@ -451,6 +453,7 @@ finish G11
 # This asserts there is no THIRD case -- a SHA that exists in neither place.
 printf '\n--- G13 sidecar source SHAs resolve ---\n'
 python3 scripts/sidecar_sha_audit.py || fail G13
+bash scripts/sidecar_sha_audit_selftest.sh "$WORK/g13" || fail G13   # negative fixtures (rule 6), added 2026-12-10
 finish G13
 
 # ---------------- G14: the sensitivity tables and their SF index agree
@@ -2148,11 +2151,11 @@ bash scripts/finder_both_lora_gate.sh "$WORK/g192" || fail G192
 bash scripts/finder_both_lora_gate_selftest.sh "$WORK/g192" || fail G192
 finish G192
 
-# ---------------- G193: DD 75's shadow starts empty in every arm (DD 81)
-printf '\n--- G193 sigma shadow independent of the arms run before ---\n'
-bash scripts/shadow_arm_order_gate.sh "$WORK/g193" || fail G193
-bash scripts/shadow_arm_order_gate_selftest.sh "$WORK/g193" || fail G193
-finish G193
+# ---------------- G200: DD 75's shadow starts empty in every arm (DD 92)
+printf '\n--- G200 sigma shadow independent of the arms run before ---\n'
+bash scripts/shadow_arm_order_gate.sh "$WORK/g200" || fail G200
+bash scripts/shadow_arm_order_gate_selftest.sh "$WORK/g200" || fail G200
+finish G200
 
 # ---------------- G183: no-leak, simulator side (DD 52): system-side collapse functions name no World identifier
 printf '\n--- G183 simulator no-leak ---\n'
@@ -2437,6 +2440,51 @@ printf '\n--- G167 two-tier arm and tier-1 extra loss ---\n'
 bash scripts/two_tier_gate.sh "$WORK/g167b" || fail G167
 bash scripts/two_tier_gate_selftest.sh "$WORK/g167b" || fail G167
 finish G167
+
+# ---------------- G193: the ns-3 TestSuite lora-physics-engine (TECH_DEBT S). It failed 133 assertions from
+# fdc0e7977 until 2026-12-10 because nothing ran it. Exit 2 (tests not configured, runner missing, suite name
+# matched nothing) is ERROR, not FAIL. Negative fixtures in scripts/physics_suite_gate_selftest.sh (rule 6).
+printf '\n--- G193 lora-physics-engine unit suite ---\n'
+bash scripts/physics_suite_gate.sh
+case $? in
+    0) ;;
+    1) fail G193 "lora-physics-engine suite has failing assertions" ;;
+    *) gerror G193 "lora-physics-engine suite could not run (configure --enable-tests?)" ;;
+esac
+bash scripts/physics_suite_gate_selftest.sh || fail G193 "G193 negative fixtures"
+finish G193
+
+# ---------------- G198: --benefitArm (docs/DESIGN_DECISIONS.md section 82). The TII-1 predicted-benefit rule can drive
+# ca_tbl_full / ca_tbl_no_integrity instead of fixed_threshold. Default off: V0/V1 are byte-identical to a binary built
+# without the switch (needs a reference binary in BENEFIT_ARM_REF; without one that part is reported NOT RUN, not PASS),
+# V2 moves only the ca_tbl row, V3 rejects a bogus value. Exit 2 (a run failed or wrote nothing) is ERROR, not FAIL.
+# Negative fixtures in scripts/benefit_arm_gate_selftest.sh (rule 6).
+printf '\n--- G198 --benefitArm ---\n'
+bash scripts/benefit_arm_gate.sh "$PWD/build/scratch/ns3.47-ca_tbl_causal_sim-optimized" "$WORK/g198"
+case $? in
+    0) ;;
+    1) fail G198 "--benefitArm: a switch check failed" ;;
+    *) gerror G198 "--benefitArm gate could not run" ;;
+esac
+bash scripts/benefit_arm_gate_selftest.sh "$WORK/g198st" || fail G198 "G198 negative fixtures"
+finish G198
+
+# ---------------- G199: the two-phase switching line (docs/DESIGN_DECISIONS.md sections 83-91): TP-1 --twoPhaseFlatUntilLock, TP-2
+# --twoPhaseLockLevelM2 / --twoPhaseReentryM2 / --twoPhaseExitDwell, RS-2 --caFilterReseed, DV-1 --subjDeadPollVeto*, and the log-only
+# --shadowFloorVeto / --shadowFinderContact. Runs ca_tbl_zerogain_test (in no other gate) and requires a pass; every flag off is
+# byte-identical to a reference binary (TWO_PHASE_REF; the REG-B binary is one; without it N0r/N1r are NOT RUN, not PASS); the TP-2
+# knobs, the DV-1 sub-knobs and the shadow flags change nothing when their master is off; and on A_cur at 300 s W14 equals FT in every
+# csv/json file while W8 does not (the control). Value validation is not checked: the flags do not validate (docs/TECH_DEBT.md).
+# Exit 2 (a run failed or wrote nothing) is ERROR, not FAIL. Negative fixtures in scripts/two_phase_gate_selftest.sh (rule 6).
+printf '\n--- G199 two-phase switching (TP-1, TP-2, RS-2, DV-1, shadow flags) ---\n'
+bash scripts/two_phase_gate.sh "$PWD/build/scratch/ns3.47-ca_tbl_causal_sim-optimized" "$WORK/g199"
+case $? in
+    0) ;;
+    1) fail G199 "two-phase switching: a check failed" ;;
+    *) gerror G199 "two-phase switching gate could not run" ;;
+esac
+bash scripts/two_phase_gate_selftest.sh "$WORK/g199st" || fail G199 "G199 negative fixtures"
+finish G199
 
 # ------------------------------------------------------------------ summary
 printf '\n\n================ GATE SUMMARY (seed=%s duration=%s) ================\n' "$SEED" "$DUR"

@@ -16,6 +16,7 @@
 #include "ca-tbl-imu-sensor-model.h"
 
 #include <array>
+#include <cstdint>
 #include <cmath>
 #include <deque>
 #include <map>
@@ -27,6 +28,26 @@ namespace ns3
 // Forward-declared, not included: ca-tbl-policy.h includes this header (--imuFilter=ekf5).
 // Only references are taken here; ca-tbl-imu-ekf.cc includes the full definition.
 struct CaTblRangeMeasurement;
+
+/** --nisLog: one filter update as the filter saw it, against the state BEFORE that update.
+ *  path 0 = scalar range (dof 1; innov = measured - predicted range, S its innovation variance);
+ *  path 1 = position fix (dof 2; innov = the innovation's norm, S = trace of its covariance).
+ *  ctx: 0 the policy's cycle update, 1 a sparse pair (--sparseRangeGeometry), 2 the TDoA/aux position fix,
+ *  3 the driver's sparse Case A/B position fix, 4 the driver's IMU-anchor position fix. */
+struct CaTblNisRec
+{
+    uint8_t path = 0;
+    uint8_t ctx = 0;
+    uint8_t tier = 255;
+    uint8_t src = 0;
+    uint8_t gated = 0; //!< the update was skipped by a gate / not fused
+    uint16_t anchorId = 0;
+    double innov = 0.0;
+    double S = 0.0;
+    double nis = 0.0;
+    double winRms = 0.0; //!< the last window solve's rms residual, as of this record
+    double trP = 0.0;    //!< trace of the position covariance before the update
+};
 
 /**
  * \brief C3: range-only EKF whose predict step is IMU dead reckoning.
@@ -129,6 +150,33 @@ class CaTblImuEkf
     /** --relayNisInflate: running mean (EWMA, weight 0.02) of the range updates' NIS, nu^2 / S,
      *  exactly as CaTblEkf's. Observation only: the update's arithmetic is unchanged. */
     void EnableNisTracking() { m_trackNis = true; }
+    /** --nisLog: append one record per filter update (range, or position fix) to *sink; nullptr (default) logs nothing.
+     *  Observation only: nothing the update computes reads these. ctx labels who is fusing (set by the policy). */
+    /** --lostModeInflate (LOST-1; default off, then nothing below is read or written by an update).
+     *  DETECTOR. Over the last kLostN = 10 ungated range updates of this filter (every source), count those whose NIS
+     *  exceeds kLostChi = 6.635 = chi^2_1(0.99). Fire when the count is >= kLostK = 3.
+     *  DERIVATION. Under a consistent filter a range's NIS is chi^2_1, so P(NIS > 6.635) = 1 %; measured on the BEN
+     *  A_cur tracking seeds (3202-3204) the exceedance is ~2 % (868 MHz 5 %, 2.4 GHz 1-2 %: tails heavier than chi^2).
+     *  P(>= 3 of 10 | p = 0.02) = 8.6e-4, ~1e-3 per update; with p = 0.01 it is 1.1e-4. On the persistently lost
+     *  seeds 2.4 GHz exceedance is 42-58 %, P(>= 3 of 10) ~ 0.9. A count is used, not a mean, because the mean of
+     *  NIS is dominated by its heavy tail (mean10 > chi^2_10(0.99)/10 false-alarmed in 5.6 % of tracking cycles).
+     *  DISCLOSURE. This FORM (a sign test) was chosen AFTER the Phase A analysis on BEN seeds 3201-3214; the constants
+     *  10, 6.635, 3 were fixed before any run of it and are not to be changed after one. It will not catch
+     *  seed-3206-type drift (100-300 m errors with near-calibrated NIS).
+     *  ACTION. Re-open the position covariance to the acquisition prior: Pxx, Pyy <- max(current, the variance the filter
+     *  was Init()-ed with), Pxy <- 0, position's cross-covariance with theta, b, s zeroed (as SetPositionCov does, which
+     *  keeps P positive semi-definite); the estimate is kept. The window smoother is cleared (as ReinitPosition and
+     *  SetPositionCov do): otherwise its next solve replaces P by the window's own marginal and undoes the re-opening.
+     *  REFRACTORY. The count restarts from empty; 10 new updates must accrue before it can fire again.
+     *  Applies to every CaTblPolicy filter configured with the flag (every arm, every measured node), under
+     *  --imuFilter=ekf5 only. */
+    void SetLostMode(bool on) { m_lostOn = on; }
+    uint64_t LostModeFirings() const { return m_lostFired; }
+    static constexpr int kLostN = 10;
+    static constexpr double kLostChi = 6.635;
+    static constexpr int kLostK = 3;
+    void SetNisLog(std::vector<CaTblNisRec>* sink) { m_nisLog = sink; }
+    void SetNisCtx(int ctx) { m_nisCtx = ctx; }
     double NisMean() const { return m_nisN > 0 ? m_nisMean : 1.0; }
 
     /**
@@ -281,6 +329,19 @@ class CaTblImuEkf
     void SetWindowThetaWalk(bool on) { m_winWalk = on; }
     uint64_t WindowSolves() const { return m_winSolves; }
     uint64_t WindowFailures() const { return m_winFails; }
+    //! DD 79 --acquireMirrorTest (v4): every 20th full-window solve, a likelihood-ratio test against the reflected trajectory.
+    void SetMirrorTest(bool on) { m_mirOn = on; }
+    uint64_t MirrorTests() const { return m_mirTests; }
+    uint64_t MirrorFlips() const { return m_mirFlips; }
+    //! DD 79 v6 diagnostics (report only): largest statistic seen, and tests above v5's flat chi2_1(0.999) = 10.83.
+    double MirrorMaxStat() const { return m_mirMaxStat; }
+    uint64_t MirrorOverFlat() const { return m_mirOverFlat; }
+    //! DD 79 v7 diagnostics: tests skipped because the ranges already separate the sides (C2), and tests voided because the
+    //! reflected solve did not converge to the mirror root (C3).
+    uint64_t MirrorSkipNotAmbiguous() const { return m_mirSkipAmb; }
+    uint64_t MirrorVoidNotMirror() const { return m_mirVoidRoot; }
+    //! DD 79 v9 diagnostic: tests that passed C3 and the threshold but were blocked by C4 (no motion evidence).
+    uint64_t MirrorBlockNoMotion() const { return m_mirBlockMotion; }
     double WindowLastRms() const { return m_winLastRms; }
     uint64_t IteratedUpdates() const { return m_iterUpdates; }
     uint64_t IteratedPasses() const { return m_iterPasses; }
@@ -376,6 +437,27 @@ class CaTblImuEkf
         bool solved = false;
     };
     int m_winW = 0;
+    bool m_mirOn = false;      //!< DD 79
+    uint64_t m_mirCount = 0;   //!< DD 79: full-window solves seen
+    uint64_t m_mirTests = 0;   //!< DD 79
+    uint64_t m_mirFlips = 0;   //!< DD 79
+    double m_mirMaxStat = -1.0; //!< DD 79 v6 diagnostic; -1 = no finite test yet
+    uint64_t m_mirOverFlat = 0; //!< DD 79 v6 diagnostic
+    //! DD 79 v6: counts the test and returns whether the cost drop ca - cb clears the k-th test's alpha-spending threshold.
+    bool MirrorDecide(double ca, double cb);
+    uint64_t m_mirSkipAmb = 0;  //!< DD 79 v7 diagnostic (C2)
+    uint64_t m_mirVoidRoot = 0; //!< DD 79 v7 diagnostic (C3)
+    uint64_t m_mirBlockMotion = 0; //!< DD 79 v9 diagnostic (C4)
+    double m_mirThr = 0.0;         //!< DD 79 v9: the k-th threshold of the last MirrorDecide (C4 uses the same one)
+    //! DD 79 v8: the joint-mirror line (through two window points, fixed anchors or finder effective positions, minimising the
+    //! jointly reflected range + offset-prior cost J1), whether the mirror is not rejected (J1 <= J0 + kGate1), and the
+    //! reflected finder offsets vb starts from. False if no line exists.
+    bool MirrorLine(const std::map<int, int>& fidx, int iC, const std::vector<double>& x, int W, double& nx, double& ny,
+                    double& lc, bool& ambiguous, std::vector<double>& offB) const;
+    //! DD 79 v7 C3, then v6's MirrorDecide: reflect only if vb converged to the mirror root and the cost drop clears alpha_k.
+    //! v9 C4: ma, mb are the motion terms alone (odometry incl. dwell, heading walk, magnetometer) at va and vb.
+    bool MirrorAccept(const std::vector<double>& va, const std::vector<double>& vb, int W, double nx, double ny, double lc,
+                      double ca, double cb, double ma, double mb);
     int m_winMin = 8;
     double m_winBiasSigma = 0.0;
     double m_winScaleSigma = 0.0;
@@ -436,6 +518,19 @@ class CaTblImuEkf
     void ConsAfterGain(const double* K, int nK, const double* HP); //!< X_b -= K (H X_b), every anchor
     void ConsAfterTransition(const double F[N][N]);
     void UpdateConsider(const std::vector<CaTblRangeMeasurement>& meas, const std::vector<double>& varM2);
+    bool m_lostOn = false;
+    bool m_lostPending = false;
+    uint64_t m_lostFired = 0;
+    double m_initVar = 1e4; //!< the position variance Init() seeded: the acquisition prior
+    std::array<uint8_t, kLostN> m_lostBuf{};
+    int m_lostCount = 0; //!< entries held (<= kLostN)
+    int m_lostHead = 0;
+    void NoteLost(double nis); //!< no-op unless m_lostOn
+    void ApplyLostMode();
+    std::vector<CaTblNisRec>* m_nisLog = nullptr;
+    int m_nisCtx = 0;
+    void LogRange(const CaTblRangeMeasurement& m, double innov, double S, bool gated);
+    void LogPosition(double nis, double dxm, double dym, double trR, bool fused);
     bool m_trackNis = false;
     double m_nisMean = 1.0;
     uint64_t m_nisN = 0;

@@ -1,0 +1,85 @@
+# ZEROGAIN-CATBL: --benefitZeroGainCheapest (ZG-1) on top of DD 79, CA-TBL against the flat threshold
+
+Directory: /home/kushal/catbl_work/campaigns/zerogain_catbl_2026-12-11
+Seeds: 3261-3280 (20); configurations A_cur, B_cur; --acquireMirrorTest=true and --lostModeInflate=false everywhere; --benefitZeroGainCheapest on (PRIMARY, dirs *_on) and off (replicates MIRROR-CATBL, dirs *_off).
+Source commit(s): d7d18bb43.  Registered binary sha256 571c2b0dbcc4bb98c0011b28699c11ccd73ba257dcafdf18f49daee9d66aa64c.
+Bootstrap: B = 10000, numpy default_rng(20261004) re-seeded per interval; paired by seed; 95 % percentile interval.
+
+## Validity
+
+Problems: 0 (none)
+
+## Arm means
+
+| cfg | ZG flag | arm | A(25 m) five | tag-0 frac errM>100 | E five-worker J | subjects 2-5 active-868 occupancy | 868<->2.4 switches per subject | CEP95 tag 0 (m) | ZG escalations per run (all / tag 0) |
+|---|---|---|---|---|---|---|---|---|---|
+| A_cur | off | ca_tbl_full | 0.266 | 0.0206 | 13.19 | 0.636 | 39.4 | 63.2 | - |
+| A_cur | off | fixed_threshold | 0.271 | 0.0126 | 12.69 | 0.200 | 80.2 | 38.4 | - |
+| A_cur | off | static_2p4 | 0.185 | 0.0520 | 8.12 | 0.000 | 0.0 | 72.4 | - |
+| A_cur | on | ca_tbl_full | 0.244 | 0.0231 | 12.06 | 0.278 | 84.8 | 74.7 | 155.9 / 15.1 |
+| A_cur | on | fixed_threshold | 0.271 | 0.0126 | 12.69 | 0.200 | 80.2 | 38.4 | 0.0 / 0.0 |
+| A_cur | on | static_2p4 | 0.185 | 0.0520 | 8.12 | 0.000 | 0.0 | 72.4 | 0.0 / 0.0 |
+| B_cur | off | ca_tbl_full | 0.981 | 0.0004 | 8.92 | 0.023 | 2.9 | 4.2 | - |
+| B_cur | off | fixed_threshold | 0.982 | 0.0004 | 12.10 | 0.504 | 96.9 | 4.0 | - |
+| B_cur | off | static_2p4 | 0.980 | 0.0012 | 6.40 | 0.000 | 0.0 | 3.9 | - |
+| B_cur | on | ca_tbl_full | 0.981 | 0.0004 | 8.89 | 0.017 | 3.0 | 4.3 | 2.6 / 0.0 |
+| B_cur | on | fixed_threshold | 0.982 | 0.0004 | 12.10 | 0.504 | 96.9 | 4.0 | 0.0 / 0.0 |
+| B_cur | on | static_2p4 | 0.980 | 0.0012 | 6.40 | 0.000 | 0.0 | 3.9 | 0.0 / 0.0 |
+
+## PRIMARY (--benefitZeroGainCheapest=true cells, the verdict): ca_tbl_full - fixed_threshold, paired by seed
+
+| cfg | n | dE (J) mean [95 % CI] | energy lower (upper bound < 0) | dA(25 m) five mean [95 % CI] | A margin met (lower bound > -0.01) |
+|---|---|---|---|---|---|
+| A_cur | 20 | -0.63 [-0.83, -0.45] | True | -0.027 [-0.063, 0.007] | False |
+| B_cur | 20 | -3.21 [-3.39, -3.03] | True | -0.001 [-0.005, 0.001] | True |
+
+**VERDICT: TRADES** (energy is lower everywhere but A(25 m) fails the margin in: A_cur).
+
+## DESCRIPTIVE (--benefitZeroGainCheapest=false cells, a replication of MIRROR-CATBL's primary; NOT part of the verdict): ca_tbl_full - fixed_threshold, paired by seed
+
+| cfg | n | dE (J) mean [95 % CI] | energy lower (upper bound < 0) | dA(25 m) five mean [95 % CI] | A margin met (lower bound > -0.01) |
+|---|---|---|---|---|---|
+| A_cur | 20 | 0.50 [0.25, 0.74] | False | -0.005 [-0.033, 0.021] | False |
+| B_cur | 20 | -3.18 [-3.36, -3.00] | True | -0.001 [-0.005, 0.001] | True |
+
+**DESCRIPTIVE (not the verdict) rule outcome: DOES NOT BEAT** (energy is not lower with a CI upper bound below 0 in: A_cur).
+
+## PREDICTIONS (ON minus OFF, paired by seed)
+
+| id | quantity | value | result |
+|---|---|---|---|
+| Z1 | A_cur ca_tbl_full subjects 2-5 mean active-868 occupancy, ON-OFF (CI upper bound < 0) | -0.358 [-0.378, -0.337] | SUPPORTED |
+| Z2 | A_cur ca_tbl_full five-worker E (J), ON-OFF (CI upper bound < 0) | -1.13 [-1.31, -0.95] | SUPPORTED |
+| Z3 | B_cur ca_tbl_full: |mean dE| < 0.2 J and dA(25 m) CI within +-0.01 | dE -0.03 [-0.04, -0.01]; dA 0.000 [0.000, 0.000] | SUPPORTED |
+| Z4 | fixed_threshold and static_2p4 byte-identical OFF vs ON (per-arm files cmp'd, summary rows compared) | 4560 comparisons, 0 differing | SUPPORTED |
+
+Stated expectation (written before any run): the energy rule is likely to be met in A_cur (ON dE below 0) and BEATS is unlikely, because the A(25 m) margin needs a lower CI bound above -0.010 and MIRROR-CATBL's A_cur dA CI was [-0.049, 0.020]; the expected verdict is TRADES. Observed A_cur ON dE = -0.63 [-0.83, -0.45], dA = -0.027 [-0.063, 0.007]; verdict TRADES. Expectation HELD (held iff the verdict is TRADES with the A_cur energy upper bound below 0).
+
+## Descriptive: ON minus OFF, every arm
+
+| cfg | arm | dE (J) | dA(25 m) five | d tag-0 frac errM>100 | d active-868 occupancy (subjects 2-5) | d switches per subject |
+|---|---|---|---|---|---|---|
+| A_cur | ca_tbl_full | -1.13 [-1.31, -0.95] | -0.022 [-0.051, 0.006] | 0.0024 [-0.0003, 0.0063] | -0.358 [-0.378, -0.337] | 45.4 [41.3, 49.6] |
+| A_cur | fixed_threshold | 0.00 [0.00, 0.00] | 0.000 [0.000, 0.000] | 0.0000 [0.0000, 0.0000] | 0.000 [0.000, 0.000] | 0.0 [0.0, 0.0] |
+| A_cur | static_2p4 | 0.00 [0.00, 0.00] | 0.000 [0.000, 0.000] | 0.0000 [0.0000, 0.0000] | 0.000 [0.000, 0.000] | 0.0 [0.0, 0.0] |
+| B_cur | ca_tbl_full | -0.03 [-0.04, -0.01] | 0.000 [0.000, 0.000] | 0.0000 [0.0000, 0.0000] | -0.006 [-0.010, -0.003] | 0.1 [-0.3, 0.5] |
+| B_cur | fixed_threshold | 0.00 [0.00, 0.00] | 0.000 [0.000, 0.000] | 0.0000 [0.0000, 0.0000] | 0.000 [0.000, 0.000] | 0.0 [0.0, 0.0] |
+| B_cur | static_2p4 | 0.00 [0.00, 0.00] | 0.000 [0.000, 0.000] | 0.0000 [0.0000, 0.0000] | 0.000 [0.000, 0.000] | 0.0 [0.0, 0.0] |
+
+### DD 79 reflections applied / windows tested, ca_tbl_full tag 0 (summed over seeds)
+
+| cell group | windows tested | reflections applied |
+|---|---|---|
+| A_cur_off | 140 | 3 |
+| A_cur_on | 156 | 3 |
+| B_cur_off | 1 | 0 |
+| B_cur_on | 1 | 0 |
+
+### 868 MHz skips by ca_tbl_full (TII-1: considered / skipped, all measured nodes), per cell group
+
+| cell group | cells with the line | total considered | total skipped | share |
+|---|---|---|---|---|
+| A_cur_off | 20/20 | 33353 | 15974 | 0.479 |
+| A_cur_on | 20/20 | 55187 | 21609 | 0.392 |
+| B_cur_off | 20/20 | 70666 | 70370 | 0.996 |
+| B_cur_on | 20/20 | 71006 | 70710 | 0.996 |

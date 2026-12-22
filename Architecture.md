@@ -51,6 +51,7 @@
 7. [MAC layer](#7-mac-layer)
 8. [Energy model](#8-energy-model)
 9. [Handoff mechanism](#9-handoff-mechanism)
+   - [9.6 Two-phase switching (TP-1/TP-2)](#96-two-phase-switching-tp-1tp-2)
 10. [Dataset generation](#10-dataset-generation)
 11. [Verification architecture](#11-verification-architecture)
 12. [Evidence index](#12-evidence-index)
@@ -117,11 +118,17 @@ flowchart TB
         R3["Tier 3 radio<br/>DW3000-class · UWB"]
         MAC["CaTblMac<br/>CSMA/CA · duty-cycle governor<br/>neighbour table · 9 message types"]
         POL["CaTblPolicy<br/>EKF · confidence score<br/>evidence gate · escalation FSM"]
+        TP["Two-phase gate (opt-in, per node)<br/>uncertainty flag U<br/>exit: tr(P) ≤ L for D counted cycles<br/>re-entry: tr(P) > R"]
+        PH1["Phase 1 · U true<br/>fixed_threshold's escalation and demotion<br/>868 MHz floor slot kept"]
+        PH2["Phase 2 · U false<br/>CA-TBL's rules: benefit rule · ZEROGAIN<br/>ReachSigma · KeepLift · 868 slot skip"]
         NRG["CaTblEnergyModel<br/>per-action joule accounting"]
         R1 & R2 & R3 --> MAC
         MAC --> POL
         MAC --> NRG
-        POL -->|"active tier for next cycle"| MAC
+        POL -->|"tr(P)"| TP
+        TP -->|"U true"| PH1
+        TP -->|"U false"| PH2
+        PH1 & PH2 -->|"active tier for next cycle"| MAC
     end
 
     subgraph INF["THE OTHER NODES — each carries ALL THREE radios"]
@@ -141,6 +148,11 @@ flowchart TB
     NRG --> OUT["arm_summary.csv"]
     POL --> TR["trace_arm_seedN.csv"]
 ```
+
+**The two-phase gate (opt-in, `--twoPhaseFlatUntilLock`; DD 88-89, section 9.2).** Default off: the policy is exactly as before. With it on, each node
+carries a flag U, true at start. While U is true (phase 1) the CA arm takes `fixed_threshold`'s escalation and demotion branches and keeps the 868 MHz floor
+slot; the benefit rule and its refinements do not run. U goes false after D consecutive counted cycles at tr(P) <= L and true again at tr(P) > R (m^2).
+Values: TP-1 L = 6, R = 12, D = 1 (FT's own hysteresis); the registered W14 system L = 3, R = 6, D = 10.
 
 **Where `CaTblPolicy` runs.** The diagram draws it inside the tag because that is where the
 scenario evaluates it. Since 2026-09-29 it is *modelled* on the gateway network by default,
@@ -701,14 +713,17 @@ flowchart TD
     G --> P["Position filter update"]
     H --> P
     P --> C["Compute confidence score"]
-    C --> D{"escalate ?"}
-    D -->|yes| EV{"evidence gate:<br/>quality AND coverage ?"}
+    C --> U{"two-phase flag U ?<br/>(opt-in, section 9.2)"}
+    U -->|"phase 1: U true"| D{"escalate ?<br/>phase 1: FT rule, tr(P) above threshold"}
+    U -->|"phase 2: U false, or flag off"| D2{"escalate ?<br/>CA rules"}
+    D & D2 -->|yes| EV{"evidence gate:<br/>quality AND coverage ?"}
     EV -->|pass| ESC["Escalate; charge handshake<br/>on tier being left"]
     EV -->|suppress| STAY["Remain on current tier"]
-    D -->|no| DE{"N consecutive<br/>healthy cycles ?"}
+    D & D2 -->|no| DE{"N consecutive<br/>healthy cycles ?"}
     DE -->|yes| DEM["De-escalate"]
     DE -->|no| STAY
-    ESC & STAY & DEM --> Z["Inactive radios sleep<br/>charged sleep current"]
+    ESC & STAY & DEM --> UPD["Update U (if the flag is on):<br/>exit after D counted cycles at tr(P) ≤ L<br/>re-enter at tr(P) > R"]
+    UPD --> Z["Inactive radios sleep<br/>charged sleep current"]
     Z --> S2["Cycle k+1"]
 ```
 
@@ -728,6 +743,7 @@ accrues its sleep current and nothing else.
 | **Hysteresis**          | De-escalation threshold sits*above* the escalation threshold                                                         |
 | **Dwell**               | De-escalation additionally requires*N* consecutive healthy cycles                                                    |
 | **Asymmetry rationale** | In SAR a missed escalation costs more than a wasted one; both thresholds are biased toward staying at higher precision |
+| **Two-phase gate** (opt-in)  | Per node, a flag U decides whose rules run. While U is true (phase 1) the trigger and the dwell are `fixed_threshold`'s (tr(P) above 12 m^2 escalates; five healthy cycles demote) and the 868 MHz floor slot is kept; when U is false (phase 2) the rules above, the benefit rule and its refinements apply. U goes false after D consecutive counted cycles at tr(P) <= L and true again at tr(P) > R. Section 9.6 |
 
 ### 9.3 The evidence gate
 
@@ -772,6 +788,34 @@ Three **independent** supports for "the floor was near-pure cost", and supports 
 - Floor **ranging** is conditional: runs only when the active tier has already failed to deliver, which is known *within the same cycle* because the active tier is ranged first → **zero added latency**.
 - Tier-1 radio **stays awake and listening**, because sleeping it calls `ClearNeighbours()` — an immediate wipe, not TTL expiry — which would leave the floor unusable at exactly the moment it is needed. `[E-16]`
 - Separates the **78.8 %** of tier-1 energy that is recoverable ranging cost from the **20.7 %** that buys fallback readiness. `[E-17]`
+
+### 9.6 Two-phase switching (TP-1/TP-2)
+
+*Opt-in (`--twoPhaseFlatUntilLock`, `--twoPhaseLockLevelM2`, `--twoPhaseReentryM2`, `--twoPhaseExitDwell`; DD 88 and 89), default off, byte-identical when off. Registered results: `report/REG_B_RESULT.md`,
+`report/REG_C_RESULT.md`; the whole line: `report/CATBL_TWO_PHASE_RESULTS.md`.*
+
+**Why.** CA-TBL's own rules (the benefit rule, ZEROGAIN, ReachSigma, KeepLift, the 868 MHz slot skip) save energy once a node's filter has locked. Before it locks, tr(P) is large and ranges are few, and those same rules make early decisions
+that differ from the flat threshold's: a different tier, a skipped floor slot, a different set of ranges. The trajectory then differs, and so does the run's chance of reaching a lock at all. Which side of a lock a run falls on is close to a lottery (key-level
+SD of dA5 about 0.1 on A_cur), so a CA arm that decides differently before lock re-rolls the lottery and its seed mean is a coin flip around FT's, whatever its true effect.
+The two-phase gate removes the early difference: while a node is uncertain it is `fixed_threshold`.
+
+**Mechanism.** Each CA node carries a flag U, true at start.
+- **Phase 1 (U true):** the node takes `fixed_threshold`'s branches (escalate when tr(P) is above the FT threshold, demote after five healthy cycles) and keeps the 868 MHz floor slot. The benefit rule, ZEROGAIN and ReachSigma are not run.
+- **Phase 2 (U false):** CA-TBL's rules run.
+- **Exit and re-entry.** U goes false after D consecutive counted cycles with tr(P) <= L, and true again on a counted cycle with tr(P) > R (all in m^2). TP-1 uses FT's own hysteresis on the same quantity: L = 6, R = 12, D = 1. The registered W14 system uses L = 3, R = 6, D = 10.
+- **Counted cycles.** Only cycles that reach the tier decision count: those with `nAnchors >= 3` or `nAnchors == 1`. Coast cycles (no range) and two-range cycles (solved on a different path) neither advance nor reset the dwell.
+
+**Why the dwell matters.** On A_cur tag 0's filter does lock (median locked tr(P) about 33 m^2), but it dips below L only briefly and then rises again; in TP-1 each such dip exits phase 1 and changes what tag 0 does. The subjects never lock (tr(P) 1e5 to 1e7), so they are not the nodes that exit. Tag 0 and the subjects share the MAC mesh, and the evidence is that a change on tag 0 reaches the subjects through it: it is inferred from the NW-0 mesh counters and a listen-sized energy delta, and the exact frame was not identified. The subjects' trajectories then diverge and they re-roll their lock lottery. 146 of 200 pilot-J A_cur keys had at least one such exit. With ten counted cycles required, the dips never
+complete an exit and W14 never leaves phase 1 on tag 0 (zero exits in 100 of 100 dev runs and 200 of 200 registered runs). On B_cur locks are sustained: nodes pass the dwell once, stay in phase 2 and collect CA's saving. The dwell is not free: the B_cur saving is -1.301 J in REG-C (W14) against -1.453 J in REG-B (W8), about 10% less (different seeds), and on the same dev seeds -1.300 J (W14) against -1.336 J (W10). That is a cost of about 0.15 J per worker, bought with the strict-rule gain from 10 of 20 seeds to 16 of 20 and the key SD of dA5 falling from about 0.02 to 0.0004 (phase-1 share 20.8%).
+
+**Registered claims (exactly).**
+- **B_cur (REG-C, seeds 3301-3320, 10 keys):** cheaper than FT on 20 of 20 seeds and within 0.0025 of FT in accuracy on every seed; strictly no worse on 16 of 20 (the four exceptions lose 1-4 cycles of 36,000). dE -1.301 J. REG-B (W8, no dwell) made the same claim with strict 10 of 20.
+- **A_cur (REG-C):** identical to FT on 200 of 200 runs (E, A5 and every trace column of all five nodes). No saving.
+
+**Why A_cur cannot do better.** On A_cur a CA change that alters anything a node does before or after lock, on tag 0 or on a subject, alters, as far as the NW-0 mesh counters can show (the exact frame was not identified), the mesh state that the other nodes read, so the subjects' trajectories decorrelate and the lock lottery
+(SD about 0.1, uncorrelated between arms) decides each key. Measured: a dead-poll veto on subjects (DV-1) saves 0.06-0.13 J and loses 0.014-0.031 in A5; a UWB futility exit on tag 0 re-rolls all 24 subject traces of six keys within 27 cycles; radio-neutral energy is
+1-5% of the total; finders never come within 1.8 km of a subject. Settling a true effect of zero to the strict rule needs about 10,000 keys per seed. The sound reading is therefore "equal to FT at 5 km, cheaper at 750 m", which is what REG-C registered.
+Evidence and numbers: `report/CATBL_TWO_PHASE_RESULTS.md`, sections 5-6; the pilots and diagnostics it cites are non-repo records under `catbl_work`.
 
 ---
 

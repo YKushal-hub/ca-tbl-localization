@@ -50,9 +50,21 @@ def a2_validation():
     r = subprocess.run([sys.executable, os.path.join(MOD, "validate.py")],
                        capture_output=True, text=True)
     out = (r.stdout or "") + (r.stderr or "")
+    # validate.py prints "r80  model" (two spaces) and tier headers as "  --- <tier>". The old
+    # keys ("r80 model", "tier") matched neither, so from 2026-09-02 every per-tier line was
+    # filtered out and the red named no discrepancy. Per-tier lines are now counted: a filter
+    # that shows none fails the assertion instead of hiding the evidence.
+    shown = 0
     for line in out.splitlines():
-        if any(k in line for k in ("r80 model", "ACCEPTANCE", "corpus draws", "FATAL", "tier")):
+        tier_line = (re.search(r"r80\s+model", line) or "margin worst deviation" in line
+                     or line.strip().startswith("--- "))
+        shown += 1 if tier_line else 0
+        if tier_line or any(k in line for k in ("ACCEPTANCE", "corpus draws", "FATAL")):
             print("    " + line.strip())
+    if shown == 0:
+        print("    FILTER SHOWED NO PER-TIER LINE -- validate.py's output format changed;")
+        print("    the reconciliation cannot be read from this log.")
+        return False
     if r.returncode != 0:
         print("    VALIDATION FAILED -- the discrepancy is in the lines above.")
         print("    Do NOT tune the analytic model to match. Report which term differs")

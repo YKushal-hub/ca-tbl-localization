@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""G193 (DD 81: DD 75's shadow state starts empty in every arm). Checks, each printed as "G193 PASS|FAIL <name> ...":
+"""G200 (DD 92: DD 75's shadow state starts empty in every arm). Checks, each printed as "G200 PASS|FAIL <name> ...":
   RUNS      every run rc 0
   SHADOW    the DD75 line in both logs with raised > 0 (the shadow ran and raised traceSigma: the check is not vacuous)
   ARMORDER  every ca_tbl_full csv of the solo run (--arms=ca_tbl_full) is present in the run where other arms ran first,
             and byte-identical to it (RunArm's arm-selection rule: an arm's output does not depend on the arms before it)
   TRACESIG  the traceSigma column of ca_tbl_full's trace and subject traces identical in the two runs (named separately,
-            because it is the column the pointer-keyed shadow state leaked into before DD 81)
+            because it is the column the pointer-keyed shadow state leaked into before DD 92)
 usage: shadow_arm_order_gate.py <dir>"""
 import csv, filecmp, glob, os, re, sys
 
@@ -15,7 +15,7 @@ def main():
     bad = []
 
     def rep(name, ok, msg=""):
-        print(f"G193 {'PASS' if ok else 'FAIL'} {name} {msg}")
+        print(f"G200 {'PASS' if ok else 'FAIL'} {name} {msg}")
         if not ok:
             bad.append(name)
 
@@ -52,7 +52,7 @@ def main():
         diff += sum(1 for x, y in zip(ra, rb) if x["traceSigma"] != y["traceSigma"])
     rep("TRACESIG", len(traces) > 0 and rows > 0 and diff == 0, f"{len(traces)} traces, {rows} rows, {diff} differ")
 
-    print(f"G193 {'PASS' if not bad else 'FAIL'} ({len(bad)} failing: {' '.join(bad)})")
+    print(f"G200 {'PASS' if not bad else 'FAIL'} ({len(bad)} failing: {' '.join(bad)})")
     return 1 if bad else 0
 
 

@@ -1288,6 +1288,18 @@ CaTblQuantise(double x)
     return static_cast<uint8_t>(x * 255.0 + 0.5);
 }
 
+/** DV-1. How many of these ranges are to surveyed gateways (static anchors; finders and peers excluded). */
+static size_t
+CountStaticRanges(const std::vector<CaTblRangeMeasurement>& v)
+{
+    size_t n = 0;
+    for (const auto& m : v)
+    {
+        n += (m.sourceKind == CA_TBL_SRC_SURVEYED_GATEWAY) ? 1u : 0u;
+    }
+    return n;
+}
+
 /** DC-11. A range's source kind from the id classes: 101-499 surveyed gateways (and the
  *  legacy topology's anchors), 501+ finders, anything else a peer tag. */
 static uint8_t
@@ -2310,6 +2322,33 @@ static bool g_rngKeyed = false;
 // --rngKeyedProbeExtraTx: gate G138's perturbation -- one extra 868 MHz engine evaluation on a
 // link no node uses, at arm start. Test hook only; never part of a measured configuration.
 static bool g_rngKeyedProbeExtraTx = false;
+// --shadowFloorVeto: log-only (never acts). Per node-cycle, how many ranges the 868 MHz floor and the active tier delivered.
+static bool g_shadowFloorVeto = false;
+// --shadowFinderContact: log-only (never acts). Per subject-cycle, the geometry to the finders and gateways and what the
+// ranging poll did with the finders. Counters are per node and per tier; they are read only by the writer below.
+static bool g_shadowFinderContact = false;
+enum S7Idx
+{
+    S7_POLL = 0, // rangeS(tier) was entered
+    S7_DEAD,     // returned at once: battery dead
+    S7_DUTY,     // returned at once: shared 868 duty skip
+    S7_STILL,    // returned at once: still-worker slow cycle
+    S7_KEEPF,    // finders in the poll set (heard on the mesh)
+    S7_KEEPG,    // gateways in the poll set
+    S7_BLK,      // finder reply blocked (DD 60)
+    S7_NOTRCV,   // finder exchange made, no usable range returned
+    S7_NOENT,    // finder replied, subject held no position entry, range dropped
+    S7_DELF,     // finder ranges delivered to the filter
+    S7_DELG,     // gateway ranges delivered to the filter
+    S7_DELFNLOS, // of the delivered finder ranges, how many tagged NLOS
+    S7_N
+};
+struct S7Cyc
+{
+    uint32_t v[S7_N][3];
+    uint32_t preempt;
+};
+static std::map<uint32_t, S7Cyc> g_s7;
 // TECH_DEBT M.2 (report/PREREG_UWB_NLOS.md). --uwbNlosModel, a file-scope global for the
 // same reason as the one above: written once after cmd.Parse(), read by the macro.
 static UwbNlosModel g_uwbNlosModel = UWB_NLOS_LEGACY;
@@ -7434,6 +7473,23 @@ UnknownStartSigmaM(double boxHalfM)
     return boxHalfM / std::sqrt(3.0);
 }
 
+//! --benefitArm: does the TII-1 predicted-benefit rule (and --benefitSkip868) apply to the arm running in `mode`?
+static bool
+BenefitArmSelects(const std::string& benefitArm, CaTblPolicyMode mode)
+{
+    const bool fixedArm = (mode == CA_TBL_MODE_FIXED_THRESHOLD);
+    const bool catblArm = (mode == CA_TBL_MODE_FULL || mode == CA_TBL_MODE_NO_INTEGRITY);
+    if (benefitArm == "ca_tbl")
+    {
+        return catblArm;
+    }
+    if (benefitArm == "both")
+    {
+        return fixedArm || catblArm;
+    }
+    return fixedArm; // "fixed_threshold" (default)
+}
+
 struct SpecOptions
 {
     //! DC-6. Explicit per-tier PCS thresholds; NaN = keep whatever the form set.
@@ -7571,6 +7627,8 @@ struct SpecOptions
     double acquireHpA = 0.0, acquireHpB = 0.0, acquireHpC = 0.0; //!< set in main() from the ridge
     //! N.58 --acquireHandoverCurvature: the cloud hands over only once every range is linearisable.
     bool acquireHandoverCurvature = false;
+    //! DD 79 --acquireMirrorTest (v10): the window smoother tests its trajectory against its reflection across the anchors' line.
+    bool acquireMirrorTest = false;
     //! B1 --relayNisInflate (scope 2026-10-17): relays scale P_B by their own running NIS before it widens a range.
     bool relayNisInflate = false;
     //! B2 --rssiCorrInflate (scope 2026-10-17).
@@ -7622,14 +7680,33 @@ struct SpecOptions
     double measVarScale = 1.0;
     //! --oracleTrigger: fixed_threshold triggers on the true squared error. Off: on trace(P).
     bool oracleTrigger = false;
-    //! TII-1 --benefitLambda (m^2 per J): 0 off. > 0: fixed_threshold uses the predicted-benefit rule.
+    //! TII-1 --benefitLambda (m^2 per J): 0 off. > 0: the --benefitArm arm(s) use the predicted-benefit rule.
     double benefitLambda = 0.0;
+    //! --benefitArm: which arm(s) the TII-1 rule and --benefitSkip868 apply to: fixed_threshold (default) | ca_tbl | both.
+    std::string benefitArm = "fixed_threshold";
     double benefitCost868J = 0.015; //!< TII-1: joules per 868 MHz slot (OURS: ~ tag-0 j_868 / cycles, PRESET-5)
     double benefitCost2p4J = 0.03;  //!< TII-1: joules per 2.4 GHz cycle (OURS, as above)
     double benefitCostUwbJ = 0.5;   //!< TII-1: joules per UWB cycle (OURS, as above)
     bool benefitSkip868 = false;    //!< TII-1: also skip the 868 MHz slot when it is not worth lambda per joule
     bool benefitSkip868Min3 = false; //!< TII-2: ...but only on a cycle whose active tier delivered >= 3 ranges
     bool benefitNisInflate = false;  //!< TII-3 F1: benefits computed on P x max(1, mean NIS)
+    bool benefitReachSigmaEscOnly = false; //!< RS-2: with --benefitReachSigma, only the escalation count widens
+    bool benefitReachSigma = false;       //!< RS-1: the 2.4 GHz reach radius grows with the position sigma (policy)
+    bool benefitSkipKeepLift = false;     //!< KL-1: keep the 868 MHz slot when it would lift the anchor union to >= 3 from < 3
+    double worldJitterM = 0.0;            //!< WJ-1: start-position jitter of every worker, uniform in +-J m, keyed on (seed, key, worker)
+    uint32_t worldJitterKey = 0;          //!< WJ-1: the key
+    bool benefitZeroGainCheapest = false; //!< ZG-1: under the benefit rule, escalate 868 -> 2.4 at zero gain when 2.4 is measured cheaper
+    bool caFilterReseed = false;          //!< RS-2: CA arms reseed the filter position from a sound multilateration of the cycle's own ranges when it disagrees
+    double twoPhaseLockLevelM2 = 0.0;     //!< TP-2: U goes false at tr(P) <= this (0 = 0.5 x the FT threshold)
+    double twoPhaseReentryM2 = 0.0;       //!< TP-2: U goes true at tr(P) > this (0 = the FT threshold)
+    uint32_t twoPhaseExitDwell = 1;       //!< TP-2: ... but only after this many consecutive counted cycles at or below the lock level
+    bool subjDeadPollVetoAfterFix = false; //!< DV-1: the veto may act only after the subject's first fix (hadFix = 1)
+    uint32_t subjDeadPollVetoProbeEvery = 4; //!< DV-1: probe on every M-th eligible cycle
+    uint32_t subjDeadPollVeto = 0;        //!< DV-1: a CA subject skips its 2.4 GHz / UWB poll after this many dead polls and a silent floor (0 = off)
+    bool twoPhaseFlatUntilLock = false;   //!< TP-1: a CA node takes FT's tier decision and keeps the 868 MHz floor slot until its tr(P) falls to FT's demotion threshold
+    bool lostModeInflate = false;    //!< LOST-1: ekf5 re-opens P when >= 3 of the last 10 range NIS exceed chi^2_1(0.99)
+    bool floorLog = false;           //!< --floorLog: write floorlog_<arm>_seed<N>.csv, one row per measured node per cycle (output only)
+    bool nisLog = false;             //!< --nisLog: write nis_<arm>_seed<N>.csv, one row per tag-0 filter update (ekf5 only)
     uint32_t benefitHeartbeat868N = 0; //!< TII-3 F2: 0 off; N: never more than N-1 consecutive 868 MHz skips per node
     double benefitSkipNisMax = 0.0;  //!< TII-3 F4: 0 off; > 0: no skip on a cycle whose active ranges' max NIS exceeds it
     //! --nlosRSource: which NLOS tag keys R and the LOS count in Step(): operative (default),
@@ -7913,7 +7990,7 @@ RunArm(CaTblPolicyMode armMode,
     // (lora-foliage-submodule.cc:8) -- and the second stores a Time, which
     // Simulator::Destroy() resets to zero underneath it.
     RngSeedManager::ResetNextStreamIndex();
-    // DD 81: DD 75's shadow starts empty in every arm. Its state is keyed by the policy's address
+    // DD 92: DD 75's shadow starts empty in every arm. Its state is keyed by the policy's address
     // (g_sigmaShadowState, g_sigmaShadowAux) and was never cleared, so an arm whose tags' deque landed on
     // the heap where an earlier arm's had been inherited that arm's information matrix, last estimate and
     // per-anchor positions (seed 731 collapse, all arms: ca_tbl_no_integrity took fixed_threshold's five
@@ -8138,6 +8215,13 @@ RunArm(CaTblPolicyMode armMode,
     {
         walker.SetPosition(g_subjectStartX, g_subjectStartY);
     }
+    if (spec.worldJitterM > 0.0) // WJ-1: keyed on (seed, key, worker 0); identical in every arm
+    {
+        std::mt19937_64 jr(static_cast<uint64_t>(seed) * 0x9E3779B97F4A7C15ULL + spec.worldJitterKey * 0xD1B54A32D192ED03ULL + 0x57A1ULL);
+        std::uniform_real_distribution<double> uj(-spec.worldJitterM, spec.worldJitterM);
+        const Vector p0j = walker.Position();
+        walker.SetPosition(p0j.x + uj(jr), p0j.y + uj(jr));
+    }
     // DD 35 --incidentRandom: the incident drawn per seed from its own stream (no other stream moves): a trail from the
     // start toward the site centre +/- 45 deg, leaving it at 15-35 min, turning 45-135 deg either way, stopping 5-15 min
     // later. The same seed gives the same incident in every arm, so designs stay paired.
@@ -8313,10 +8397,19 @@ RunArm(CaTblPolicyMode armMode,
     ResolvePcsThresholds(pcfg, pcsHysteresisBand, spec);
     pcfg.measVarScale = spec.measVarScale; // --- S2-C --- (1 by default)
     pcfg.oracleTrigger = spec.oracleTrigger; // ORACLE-ESC (false by default)
-    pcfg.benefitLambda = spec.benefitLambda;     // TII-1 (0 by default: off)
+    pcfg.benefitLambda = BenefitArmSelects(spec.benefitArm, mode) ? spec.benefitLambda : 0.0; // TII-1 (0 by default: off)
     pcfg.benefitCost2p4J = spec.benefitCost2p4J; // TII-1
     pcfg.benefitCostUwbJ = spec.benefitCostUwbJ; // TII-1
     pcfg.benefitNisInflate = spec.benefitNisInflate; // TII-3 F1 (false by default)
+    pcfg.benefitReachSigmaEscOnly = spec.benefitReachSigmaEscOnly; // RS-2 (false by default)
+    pcfg.benefitReachSigma = spec.benefitReachSigma; // RS-1 (false by default)
+    pcfg.benefitZeroGainCheapest = spec.benefitZeroGainCheapest; // ZG-1 (false by default)
+    pcfg.twoPhaseFlatUntilLock = spec.twoPhaseFlatUntilLock;     // TP-1 (false by default)
+    pcfg.twoPhaseLockLevelM2 = spec.twoPhaseLockLevelM2;         // TP-2 (0 = TP-1's level)
+    pcfg.twoPhaseReentryM2 = spec.twoPhaseReentryM2;             // TP-2 (0 = TP-1's level)
+    pcfg.twoPhaseExitDwell = spec.twoPhaseExitDwell;             // TP-2 (1 = TP-1)
+    pcfg.caFilterReseed = spec.caFilterReseed;                   // RS-2 (false by default; acts only in the CA modes)
+    pcfg.lostModeInflate = spec.lostModeInflate;     // LOST-1 (false by default)
     // --- S2-C --- --nlosRSource (operative by default, which is 0 and changes nothing)
     pcfg.nlosRSource = (spec.nlosRSource == "detector") ? 1 : (spec.nlosRSource == "none") ? 2 : 0;
     pcfg.acquireMinAnchors = spec.acquireMinAnchors; // --- S2-C --- (0 by default: off)
@@ -8332,6 +8425,7 @@ RunArm(CaTblPolicyMode armMode,
     pcfg.tofRecal = spec.tofRecal;                   // --- C2 --- (false by default: off)
     pcfg.acquireNegInfo = spec.acquireNegInfo;       // --- C1 --- (false by default: off)
     pcfg.acquireHandoverCurvature = spec.acquireHandoverCurvature; // N.58 (false by default: off)
+    pcfg.acquireMirrorTest = spec.acquireMirrorTest; // DD 79 (false by default: off)
     pcfg.relayNisInflate = spec.relayNisInflate;     // --- B1 --- (false by default: off)
     pcfg.rssiCorrInflate = spec.rssiCorrInflate;     // --- B2 --- (false by default: off)
     pcfg.acquireParticleCount = g_acquireParticleCount; // DD 70
@@ -8374,6 +8468,54 @@ RunArm(CaTblPolicyMode armMode,
     }
     policy.Configure(pcfg);
     policy.SetAcquireSalt(nodeId); // V4: inert unless --acquireParticles
+    std::ofstream floorLogOut; // --floorLog (output only)
+    bool benefit868LastSkip = false; // --floorLog: the last TII-1 skip decision taken (set by the wrapper below)
+    auto floorLogDistinct = [](const std::vector<CaTblRangeMeasurement>& a, const std::vector<CaTblRangeMeasurement>& b) {
+        std::vector<std::pair<double, double>> u;
+        for (const auto* v : {&a, &b})
+        {
+            for (const CaTblRangeMeasurement& m : *v)
+            {
+                bool dup = false;
+                for (const auto& q : u)
+                {
+                    dup = dup || (std::fabs(q.first - m.anchorX) < 0.05 && std::fabs(q.second - m.anchorY) < 0.05);
+                }
+                if (!dup)
+                {
+                    u.push_back({m.anchorX, m.anchorY});
+                }
+            }
+        }
+        return u.size();
+    };
+    if (spec.floorLog)
+    {
+        std::ostringstream ffn;
+        ffn << traceDir << "/floorlog_" << CaTblPolicyModeName(armMode) << "_seed" << seed << ".csv";
+        floorLogOut.open(ffn.str().c_str());
+        if (!floorLogOut.is_open())
+        {
+            std::cerr << "FATAL: cannot open " << ffn.str() << " for writing\n";
+            std::exit(1);
+        }
+        floorLogOut << "t,node,activeTier,floorState,nAct,nFloor,nUnion,hadFix\n"; // state: 0 n/a, 1 skipped (TII-1), 2 ranged, 3 not ranged otherwise
+    }
+    std::vector<CaTblNisRec> nisBuf;   // --nisLog
+    std::ofstream nisOut;
+    if (spec.nisLog)
+    {
+        std::ostringstream nfn;
+        nfn << traceDir << "/nis_" << CaTblPolicyModeName(armMode) << "_seed" << seed << ".csv";
+        nisOut.open(nfn.str().c_str());
+        if (!nisOut.is_open())
+        {
+            std::cerr << "FATAL: cannot open " << nfn.str() << " for writing\n";
+            std::exit(1);
+        }
+        nisOut << "t,path,ctx,tier,src,anchorId,gated,innov,S,nis,dof,winRms,trP,errM\n";
+        policy.SetNisLog(&nisBuf);
+    }
     // Seeded at the true start position with a deliberately loose covariance:
     // the tag knows roughly where it deployed, not exactly.
     // THE FILTER STARTS WHERE THE SUBJECT WAS LAST SEEN, NOT AT THE TRUTH.
@@ -8743,6 +8885,14 @@ RunArm(CaTblPolicyMode armMode,
         {
             const Vector b = CollapseBuriedPos(seed, pt);
             peerWalkers.back().Bury(b.x, b.y, b.z);
+        }
+        if (spec.worldJitterM > 0.0) // WJ-1: keyed on (seed, key, worker pt)
+        {
+            std::mt19937_64 jr(static_cast<uint64_t>(seed) * 0x9E3779B97F4A7C15ULL + spec.worldJitterKey * 0xD1B54A32D192ED03ULL + 0x57A1ULL +
+                               pt * 0x632BE59BD9B4E019ULL);
+            std::uniform_real_distribution<double> uj(-spec.worldJitterM, spec.worldJitterM);
+            const Vector q = peerWalkers.back().Position();
+            peerWalkers.back().SetPosition(q.x + uj(jr), q.y + uj(jr));
         }
         const Vector ppos = peerWalkers.back().Position();
         engine868.RegisterNode(pid, ppos);
@@ -9372,6 +9522,120 @@ RunArm(CaTblPolicyMode armMode,
     // NOT the mechanism and the fault is per-link cached state inside the engines.
     // If they differ, the extra consumer is between here and there.
 
+    // --shadowFloorVeto: a log-only record per node-cycle (tag 0 and every subject). Reads values the cycle already
+    // holds; draws nothing, bills nothing, changes no state that any decision or other output reads.
+    std::ofstream shadowLog;
+    std::map<uint32_t, std::vector<double>> shadowPrevJ; // per node: cumulative per-tier J at its previous row
+    if (g_shadowFloorVeto)
+    {
+        std::ostringstream sfv;
+        sfv << traceDir << "/shadowveto_" << CaTblPolicyModeName(armMode) << "_seed" << seed << ".csv";
+        shadowLog.open(sfv.str().c_str());
+        shadowLog << "nodeId,t,activeTier,floorRan,floorStatic,floorAll,activeStatic,activeAll,otherLoraAll,"
+                     "predicate,dJ868,dJ2p4,dJUwb\n";
+    }
+    auto shadowRow = [&](uint32_t nid, double tt, CaTblTier actT, bool floorRan,
+                         const std::vector<CaTblRangeMeasurement>& fl, const std::vector<CaTblRangeMeasurement>& ac,
+                         size_t otherN, const CaTblEnergyModel& en) {
+        if (!g_shadowFloorVeto)
+        {
+            return;
+        }
+        auto nStatic = [](const std::vector<CaTblRangeMeasurement>& v) {
+            size_t n = 0;
+            for (const auto& m : v)
+            {
+                n += (m.sourceKind == CA_TBL_SRC_SURVEYED_GATEWAY) ? 1u : 0u;
+            }
+            return n;
+        };
+        // When the active tier IS the floor tier the floor set is the active set and nothing could be vetoed.
+        const bool floorIsActive = (actT == CA_TBL_TIER_868);
+        const size_t fS = floorIsActive ? nStatic(ac) : nStatic(fl);
+        const size_t fA = floorIsActive ? ac.size() : fl.size();
+        const bool ran = floorIsActive ? true : floorRan;
+        const bool pred = ran && !floorIsActive && fS == 0;
+        std::vector<double>& pj = shadowPrevJ[nid];
+        if (pj.empty())
+        {
+            pj.assign(3, 0.0);
+        }
+        double d[3];
+        for (int k = 0; k < 3; ++k)
+        {
+            const double c = en.GetTierJ(static_cast<CaTblTier>(k));
+            d[k] = c - pj[static_cast<size_t>(k)];
+            pj[static_cast<size_t>(k)] = c;
+        }
+        shadowLog << nid << ',' << std::fixed << std::setprecision(3) << tt << ',' << static_cast<int>(actT) << ','
+                  << (ran ? 1 : 0) << ',' << fS << ',' << fA << ',' << nStatic(ac) << ',' << ac.size() << ','
+                  << otherN << ',' << (pred ? 1 : 0) << ',' << std::setprecision(9) << d[0] << ',' << d[1] << ',' << d[2]
+                  << '\n';
+    };
+
+    // --shadowFinderContact writer. Geometry is the TRUE positions the ranging poll itself uses (anchorPosById and the
+    // subject's sb.pos). Reach: dep.nominalRangeM (868 3000 m, 2.4 GHz 900 m, UWB 30 m); not a reception gate.
+    std::ofstream s7Log;
+    if (g_shadowFinderContact)
+    {
+        std::ostringstream o7;
+        o7 << traceDir << "/shadowfinder_" << CaTblPolicyModeName(armMode) << "_seed" << seed << ".csv";
+        s7Log.open(o7.str().c_str());
+        s7Log << "t,node,nearFinderM,nearFinderId,nF868,nF2p4,nFUwb,nearGwM,activeTier,preempt,errM,hadFix,traceSigma";
+        const char* tn[3] = {"868", "2p4", "uwb"};
+        const char* fl[S7_N] = {"poll",  "dead",  "duty",  "still", "keepF", "keepG",
+                                "blk",   "notRcv", "noEnt", "delF",  "delG",  "delFNlos"};
+        for (int q = 0; q < S7_N; ++q)
+        {
+            for (int k = 0; k < 3; ++k)
+            {
+                s7Log << ',' << fl[q] << '_' << tn[k];
+            }
+        }
+        s7Log << '\n';
+    }
+    auto s7Write = [&](uint32_t nid, double tt, const Vector& p, CaTblTier actT, double errM, bool hadFix,
+                       double tsig) {
+        double nf = 1e18, ng = 1e18;
+        uint32_t nid1 = 0, n0 = 0, n1 = 0, n2 = 0;
+        for (uint32_t fid : finderIds)
+        {
+            const auto it = anchorPosById.find(static_cast<uint16_t>(fid));
+            if (it == anchorPosById.end())
+            {
+                continue;
+            }
+            const double d = std::hypot(it->second.x - p.x, it->second.y - p.y);
+            if (d < nf)
+            {
+                nf = d;
+                nid1 = fid;
+            }
+            n0 += (d <= dep.nominalRangeM[CA_TBL_TIER_868]) ? 1u : 0u;
+            n1 += (d <= dep.nominalRangeM[CA_TBL_TIER_2P4]) ? 1u : 0u;
+            n2 += (d <= dep.nominalRangeM[CA_TBL_TIER_UWB]) ? 1u : 0u;
+        }
+        for (const auto& kv : anchorPosById)
+        {
+            if (kv.first >= 101 && kv.first < 501)
+            {
+                ng = std::min(ng, std::hypot(kv.second.x - p.x, kv.second.y - p.y));
+            }
+        }
+        const S7Cyc& c = g_s7[nid];
+        s7Log << std::fixed << std::setprecision(3) << tt << ',' << nid << ',' << nf << ',' << nid1 << ',' << n0 << ','
+              << n1 << ',' << n2 << ',' << ng << ',' << static_cast<int>(actT) << ',' << c.preempt << ',' << errM << ','
+              << (hadFix ? 1 : 0) << ',' << std::setprecision(4) << tsig;
+        for (int q = 0; q < S7_N; ++q)
+        {
+            for (int k = 0; k < 3; ++k)
+            {
+                s7Log << ',' << c.v[q][k];
+            }
+        }
+        s7Log << '\n';
+    };
+
     std::ofstream trace;
     if (writeTrace)
     {
@@ -9537,13 +9801,47 @@ RunArm(CaTblPolicyMode armMode,
     uint64_t benefit868Considered = 0;
     uint64_t benefit868Skipped = 0;
     const bool benefit868On =
-        spec.benefitLambda > 0.0 && spec.benefitSkip868 && mode == CA_TBL_MODE_FIXED_THRESHOLD;
-    auto benefitSkip868 = [&](uint32_t key,
+        spec.benefitLambda > 0.0 && spec.benefitSkip868 && BenefitArmSelects(spec.benefitArm, mode);
+    auto benefitSkip868Impl = [&](uint32_t key,
                               const CaTblPolicy& pol,
                               const std::vector<CaTblRangeMeasurement>& act) -> bool {
         if (!benefit868On)
         {
             return false;
+        }
+        if (pol.TwoPhaseFlat())
+        {
+            return false; // TP-1: phase 1 (U true) ranges the 868 MHz floor slot every cycle, like FT
+        }
+        if (spec.benefitSkipKeepLift && act.size() < 3)
+        {
+            // KL-1: the slot is kept only when it is predicted to lift the distinct-anchor count to >= 3, the lift that
+            // gives an observable fix. The prediction is the last 868 MHz anchor set this node heard.
+            auto cit = benefit868Cache.find(key);
+            if (cit != benefit868Cache.end())
+            {
+                std::vector<std::pair<double, double>> u;
+                for (const CaTblRangeMeasurement& m : act)
+                {
+                    u.push_back({m.anchorX, m.anchorY});
+                }
+                for (const CaTblBenefitAnchor& a : cit->second)
+                {
+                    bool dup = false;
+                    for (const auto& q : u)
+                    {
+                        dup = dup || (std::fabs(q.first - a.x) < 0.05 && std::fabs(q.second - a.y) < 0.05);
+                    }
+                    if (!dup)
+                    {
+                        u.push_back({a.x, a.y});
+                    }
+                }
+                if (u.size() >= 3)
+                {
+                    return false;
+                }
+            }
         }
         if (spec.benefitSkip868Min3 && act.size() < 3)
         {
@@ -9609,6 +9907,11 @@ RunArm(CaTblPolicyMode armMode,
         }
         benefit868Memo[key] = std::make_pair(static_cast<uint64_t>(cycleIndex), skip);
         return skip;
+    };
+    auto benefitSkip868 = [&](uint32_t key, const CaTblPolicy& pol, const std::vector<CaTblRangeMeasurement>& act) -> bool {
+        const bool r = benefitSkip868Impl(key, pol, act);
+        benefit868LastSkip = r; // --floorLog bookkeeping only
+        return r;
     };
     auto cache868 = [&](uint32_t key, const std::vector<CaTblRangeMeasurement>& m868) {
         if (!benefit868On || m868.empty())
@@ -9747,6 +10050,7 @@ RunArm(CaTblPolicyMode armMode,
         uint64_t requests = 0;
         uint64_t deferredAway = 0;
         uint64_t floorCycles = 0;
+        CaTblDeadPollVeto dv; // DV-1 (inert unless --subjDeadPollVeto)
         double meshBilledAir[CA_TBL_TIER_COUNT] = {0.0, 0.0, 0.0};
         uint64_t meshBilledFrames[CA_TBL_TIER_COUNT] = {0, 0, 0};
         std::map<uint32_t, double> negLastContact; // --traceNegInfo: finder id -> last range to it (s)
@@ -10804,6 +11108,7 @@ RunArm(CaTblPolicyMode armMode,
                 sb.beaconToaS[ti] = beaconToaS[ti];
             }
             SubjectExtra ex;
+            ex.dv = CaTblDeadPollVeto(spec.subjDeadPollVeto, spec.subjDeadPollVetoProbeEvery, spec.subjDeadPollVetoAfterFix); // DV-1 (n = 0: inert)
             std::ostringstream sfn;
             sfn << traceDir << "/subjtrace_" << CaTblPolicyModeName(armMode) << "_seed" << seed
                 << "_subj" << sb.nodeId << ".csv";
@@ -12622,6 +12927,10 @@ RunArm(CaTblPolicyMode armMode,
                 SubjectExtra& ex = subj->extra[pi];
                 const CaTblTier act = sb.policy.GetActiveTier();
                 subjCycleTier[pt] = static_cast<int>(act); // NW-2
+                if (g_shadowFinderContact)
+                {
+                    g_s7[sb.nodeId] = S7Cyc(); // value-initialised: all zero (log-only)
+                }
                 if (ex.tdoa)
                 {
                     ex.tdoa->BeginCycle(); // row 55: stamps belong to this cycle's exchange
@@ -12660,16 +12969,34 @@ RunArm(CaTblPolicyMode armMode,
                 auto rangeS = [&](CaTblTier tier) {
                     std::vector<CaTblRangeMeasurement> out;
                     size_t droppedS = 0; // N.21: finder replies whose position the subject lacks
+                    S7Cyc* s7 = g_shadowFinderContact ? &g_s7[sb.nodeId] : nullptr;
+                    const int s7t = static_cast<int>(tier);
+                    if (s7)
+                    {
+                        ++s7->v[S7_POLL][s7t];
+                    }
                     if (spec.subjectBatteryDeplete && sb.batteryDead)
                     {
+                        if (s7)
+                        {
+                            ++s7->v[S7_DEAD][s7t];
+                        }
                         return out; // N.3: a radio with no power makes no exchange, as tag 0's
                     }
                     if (tier == CA_TBL_TIER_868 && SharedDutySkip(sb.energy, atSec)) // DD 56
                     {
+                        if (s7)
+                        {
+                            ++s7->v[S7_DUTY][s7t];
+                        }
                         return out;
                     }
                     if (tier == CA_TBL_TIER_868 && stillQuietS) // DD 50, staggered by worker (the run's cycle count)
                     {
+                        if (s7)
+                        {
+                            ++s7->v[S7_STILL][s7t];
+                        }
                         ++g_stillSkipped;
                         sb.policy.SetQuietCycle(true); // DD 50
                         return out;
@@ -12729,6 +13056,13 @@ RunArm(CaTblPolicyMode armMode,
                     {
                         addressedActive = keep.size();
                     }
+                    if (s7)
+                    {
+                        for (size_t k = 0; k < keep.size(); ++k)
+                        {
+                            ++s7->v[keep[k].id >= 501 ? S7_KEEPF : S7_KEEPG][s7t];
+                        }
+                    }
                     if (keep.empty())
                     {
                         return out;
@@ -12739,6 +13073,10 @@ RunArm(CaTblPolicyMode armMode,
                         const uint16_t aid = keep[a].id;
                         if (FinderReplyBlocked(aid, tier, t)) // DD 60: the searcher may not answer
                         {
+                            if (s7 && aid >= 501)
+                            {
+                                ++s7->v[S7_BLK][s7t];
+                            }
                             continue;
                         }
                         const Vector& ap = anchorPosById.find(aid)->second;
@@ -12831,6 +13169,10 @@ RunArm(CaTblPolicyMode armMode,
                                 }
                             }
                         }
+                        if (s7 && aid >= 501 && !(rcv && std::isfinite(range) && range > 0.0))
+                        {
+                            ++s7->v[S7_NOTRCV][s7t];
+                        }
                         if (rcv && std::isfinite(range) && range > 0.0)
                         {
                             if (ex.wit)
@@ -12874,6 +13216,10 @@ RunArm(CaTblPolicyMode armMode,
                                 {
                                     ++pseudoNoEntry;
                                     dropS = true;
+                                    if (s7)
+                                    {
+                                        ++s7->v[S7_NOENT][s7t];
+                                    }
                                     *pseudoS << std::fixed << std::setprecision(4) << t << ','
                                              << sb.nodeId << ',' << aid << ",dropped,,,,,,,," << ap.x
                                              << ',' << ap.y << ",,,," << sigma << ",\n";
@@ -13034,11 +13380,24 @@ RunArm(CaTblPolicyMode armMode,
                         actM.insert(actM.end(), m.begin(), m.end());
                     }
                 }
+                else if (spec.subjDeadPollVeto > 0 &&
+                         (mode == CA_TBL_MODE_FULL || mode == CA_TBL_MODE_NO_INTEGRITY) && ex.dv.Decide(act))
+                {
+                    // DV-1: a real skip. The radio still listens (CAD, as the preempted slot is billed above); no exchange is
+                    // made, no range is drawn from the engine, and the cycle goes on as if the poll had returned nothing.
+                    sb.energy.AccountCad(act);
+                }
                 else
                 {
                     actM = rangeS(act);
+                    if (spec.subjDeadPollVeto > 0 && (mode == CA_TBL_MODE_FULL || mode == CA_TBL_MODE_NO_INTEGRITY))
+                    {
+                        ex.dv.NotePoll(act, CountStaticRanges(actM));
+                    }
                 }
                 std::vector<CaTblRangeMeasurement> floorM;
+                benefit868LastSkip = false;
+                bool floorLogRanged = false; // --floorLog
                 if (floorOn && !benefitSkip868(sb.nodeId, sb.policy, actM)) // TII-1: skip only under --benefitSkip868
                 {
                     if (preempt && pendT == CA_TBL_TIER_868)
@@ -13048,7 +13407,12 @@ RunArm(CaTblPolicyMode armMode,
                     else
                     {
                         floorM = rangeS(CA_TBL_TIER_868);
+                        floorLogRanged = true;
                         ++ex.floorCycles;
+                        if (spec.subjDeadPollVeto > 0)
+                        {
+                            ex.dv.NoteFloor(CountStaticRanges(floorM)); // DV-1
+                        }
                         cache868(sb.nodeId, floorM); // TII-1
                     }
                 }
@@ -13087,6 +13451,28 @@ RunArm(CaTblPolicyMode armMode,
                 {
                     caseCPeers(pt, sb.pos, sb.energy, peerMacs[pi][static_cast<size_t>(act)], act,
                                t, atS, atSec); // DC-3: no anchor range this cycle
+                }
+                shadowRow(sb.nodeId, t, act, floorLogRanged, floorM, actM, otherS.size(), sb.energy);
+                if (g_shadowFinderContact)
+                {
+                    S7Cyc& c7 = g_s7[sb.nodeId];
+                    c7.preempt = preempt ? 1u : 0u;
+                    for (const auto* vv : {&actM, &floorM, &otherS})
+                    {
+                        for (const auto& m7 : *vv)
+                        {
+                            const int k7 = std::min<int>(2, m7.tier);
+                            if (m7.anchorId >= 501)
+                            {
+                                ++c7.v[S7_DELF][k7];
+                                c7.v[S7_DELFNLOS][k7] += m7.nlos ? 1u : 0u;
+                            }
+                            else
+                            {
+                                ++c7.v[S7_DELG][k7];
+                            }
+                        }
+                    }
                 }
                 const bool actSolved = actM.size() >= 3;
                 const bool usedFloorS = !actSolved && floorM.size() >= 3;
@@ -13718,6 +14104,25 @@ RunArm(CaTblPolicyMode armMode,
                                       (stillQuietNextS && ds.nextTier == CA_TBL_TIER_868 && k == CA_TBL_TIER_868)); // DD 50
                     }
                 }
+                if (spec.benefitZeroGainCheapest)
+                {
+                    sb.policy.NoteCumulativeEnergy(ds.activeTier, sb.energy.GetTotalJ()); // ZG-1
+                }
+                if (spec.floorLog)
+                {
+                    const int st = !floorOn ? 0 : (floorLogRanged ? 2 : (benefit868LastSkip ? 1 : 3));
+                    floorLogOut << std::fixed << std::setprecision(4) << t << ',' << sb.nodeId << ',' << CaTblTierName(ds.activeTier)
+                                << ',' << st << ',' << actM.size() << ',' << floorM.size() << ','
+                                << floorLogDistinct(actM, floorM) << ',' << (ds.hadFix ? 1 : 0) << '\n';
+                }
+                if (spec.subjDeadPollVeto > 0 && ds.hadFix)
+                {
+                    ex.dv.NoteFix(); // DV-1 afterFix: the same hadFix the trace row carries
+                }
+                if (g_shadowFinderContact)
+                {
+                    s7Write(sb.nodeId, t, sb.pos, ds.activeTier, errS, ds.hadFix, ds.traceSigma);
+                }
                 *ex.trace << std::fixed << std::setprecision(4) << t << ',' << sb.nodeId << ','
                           << CaTblTierName(ds.activeTier) << ',' << CaTblTierName(ds.nextTier)
                           << ',' << CaTblTierName(fixTierS) << ',' << (usedFloorS ? 1 : 0) << ','
@@ -13928,6 +14333,7 @@ RunArm(CaTblPolicyMode armMode,
             return floorHealthyRun + 1 < floorSkipK; // K = 1 => never blocks
         };
         bool floorRanged = false;
+        benefit868LastSkip = false; // --floorLog
         // C3 --dualBase868OnNeed: the 868 MHz floor/dual-base slot is not ranged on a cycle where the active
         // 2.4 GHz tier already returned >= 3 ranges (a fix on its own).
         auto skip868Now = [&](CaTblTier act, size_t activeDelivered) -> bool {
@@ -14762,6 +15168,7 @@ RunArm(CaTblPolicyMode armMode,
             ++dualCycles;
             dualRanges += activeMeas.size() + floorMeas.size() + otherLoraMeas.size();
         }
+        shadowRow(nodeId, t, active, floorRanged, floorMeas, activeMeas, otherLoraMeas.size(), energy);
         if (floorRanged) // TII-1: remember where 868 MHz reached this node
         {
             cache868(kBenefitTag0Key, floorMeas);
@@ -14896,7 +15303,9 @@ RunArm(CaTblPolicyMode armMode,
                 // is wide.
                 const double s0 = activeMeas[0].sigmaM;
                 const double s1 = activeMeas[1].sigmaM;
+                policy.SetNisCtx(3); // --nisLog label
                 policy.FusePosition(sr.x, sr.y, 2.0 * (s0 * s0 + s1 * s1));
+                policy.SetNisCtx(0);
                 caseAUsed = true;
                 ++caseAAdmitted;
                 ++caseSolved[(sr.solvedBy == CA_TBL_CASE_B) ? 2 : 1];
@@ -15765,7 +16174,9 @@ RunArm(CaTblPolicyMode armMode,
             {
                 const double fx = imuIdeal ? idealX : shsEngine.GetX();
                 const double fy = imuIdeal ? idealY : shsEngine.GetY();
+                policy.SetNisCtx(4); // --nisLog label
                 policy.FusePosition(fx, fy, fuseVarM2);
+                policy.SetNisCtx(0);
                 ++imuFusedCycles;
             }
         }
@@ -16601,6 +17012,29 @@ RunArm(CaTblPolicyMode armMode,
             }
         }
 
+        if (spec.benefitZeroGainCheapest)
+        {
+            policy.NoteCumulativeEnergy(d.activeTier, energy.GetTotalJ()); // ZG-1
+        }
+        if (spec.floorLog)
+        {
+            const int st = (d.activeTier == CA_TBL_TIER_868) ? 0 : (floorRanged ? 2 : (benefit868LastSkip ? 1 : 3));
+            floorLogOut << std::fixed << std::setprecision(4) << t << ",0," << CaTblTierName(d.activeTier) << ',' << st << ','
+                        << activeMeas.size() << ',' << floorMeas.size() << ',' << floorLogDistinct(activeMeas, floorMeas) << ','
+                        << (d.hadFix ? 1 : 0) << '\n';
+        }
+        if (nisOut.is_open())
+        {
+            for (const CaTblNisRec& r : nisBuf)
+            {
+                nisOut << std::fixed << std::setprecision(4) << t << ',' << int(r.path) << ',' << int(r.ctx) << ','
+                       << int(r.tier) << ',' << int(r.src) << ',' << r.anchorId << ',' << int(r.gated) << ','
+                       << std::setprecision(6) << r.innov << ',' << r.S << ',' << r.nis << ','
+                       << (r.path == 0 ? 1 : 2) << ',' << r.winRms << ',' << r.trP << ',' << std::setprecision(4)
+                       << err << '\n';
+            }
+            nisBuf.clear();
+        }
         if (writeTrace)
         {
             trace << std::fixed << std::setprecision(4) << t << "," << CaTblPolicyModeName(armMode)
@@ -18329,6 +18763,16 @@ RunArm(CaTblPolicyMode armMode,
             std::cout << "    N.58 acquireHandoverCurvature (" << CaTblPolicyModeName(armMode) << "): cycles the curvature guard kept the cloud "
                       << policy.GetPfCurvatureHolds() << "\n";
         }
+        if (spec.acquireMirrorTest)
+        {
+            std::cout << "DD79 acquireMirrorTest (" << CaTblPolicyModeName(armMode) << "): tag-0 windows tested "
+                      << policy.GetMirrorTests() << ", reflections applied " << policy.GetMirrorFlips()
+                      << "; v6 diagnostics: largest statistic " << policy.GetMirrorMaxStat() << ", tests above flat 10.83 "
+                      << policy.GetMirrorOverFlat() << "; v8: skipped (ranges separate the sides) "
+                      << policy.GetMirrorSkipNotAmbiguous() << ", voided (reflected solve not at the mirror root) "
+                      << policy.GetMirrorVoidNotMirror() << "; v9: blocked (no motion evidence) "
+                      << policy.GetMirrorBlockNoMotion() << "\n";
+        }
         if (spec.oracleTrigger)
         {
             uint64_t subjOracle = 0;
@@ -18371,6 +18815,66 @@ RunArm(CaTblPolicyMode armMode,
             }
         }
         ReportFinderDuty(CaTblPolicyModeName(armMode), finderMacAll, durationS); // DD 60
+        if (spec.lostModeInflate)
+        {
+            uint64_t lostAll = 0;
+            for (const CaTblTagState& ts : tags)
+            {
+                lostAll += ts.policy.LostModeFirings();
+            }
+            std::cout << "    LOST-1 lostModeInflate (" << CaTblPolicyModeName(armMode) << "): fired " << lostAll
+                      << " times (tag 0 " << policy.LostModeFirings() << ")\n";
+        }
+        if (spec.benefitZeroGainCheapest)
+        {
+            uint64_t zgAll = 0;
+            for (const CaTblTagState& ts : tags)
+            {
+                zgAll += ts.policy.ZeroGainEscalations();
+            }
+            std::cout << "    ZG-1 benefitZeroGainCheapest (" << CaTblPolicyModeName(armMode) << "): escalations " << zgAll
+                      << " (tag 0 " << policy.ZeroGainEscalations() << ")\n";
+        }
+        if (spec.caFilterReseed)
+        {
+            uint64_t rsA = 0, rsB = 0, rsC = 0, rsD = 0;
+            for (const CaTblTagState& ts : tags)
+            {
+                rsA += ts.policy.ReseedAttempts();
+                rsB += ts.policy.ReseedAccepted();
+                rsC += ts.policy.ReseedAmbiguous();
+                rsD += ts.policy.Reseeds();
+            }
+            std::cout << "    RS-2 caFilterReseed (" << CaTblPolicyModeName(armMode) << "): attempts " << rsA << ", accepted " << rsB
+                      << ", ambiguous " << rsC << ", reseeds " << rsD << "\n";
+        }
+        if (spec.twoPhaseFlatUntilLock)
+        {
+            uint64_t tpU = 0;
+            uint64_t tpN = 0;
+            uint64_t tpT = 0;
+            for (const CaTblTagState& ts : tags)
+            {
+                tpU += ts.policy.TwoPhaseUncertainCycles();
+                tpN += ts.policy.TwoPhaseCycles();
+                tpT += ts.policy.TwoPhaseToFalse();
+            }
+            std::cout << "    TP-1 twoPhaseFlatUntilLock (" << CaTblPolicyModeName(armMode) << "): node-cycles uncertain " << tpU
+                      << " of " << tpN << "; U->false transitions " << tpT << " (tag 0: " << policy.TwoPhaseUncertainCycles()
+                      << " of " << policy.TwoPhaseCycles() << ", " << policy.TwoPhaseToFalse() << ")\n";
+        }
+        if (spec.subjDeadPollVeto > 0 && subj && (mode == CA_TBL_MODE_FULL || mode == CA_TBL_MODE_NO_INTEGRITY))
+        {
+            uint64_t dvV = 0;
+            uint64_t dvP = 0;
+            for (const SubjectExtra& e : subj->extra)
+            {
+                dvV += e.dv.Vetoes();
+                dvP += e.dv.Probes();
+            }
+            std::cout << "    DV-1 subjDeadPollVeto (" << CaTblPolicyModeName(armMode) << ", N " << spec.subjDeadPollVeto
+                      << "): vetoed polls " << dvV << ", probes " << dvP << " over " << subj->extra.size() << " subjects\n";
+        }
         if (spec.relayNisInflate)
         {
             std::cout << "    B1 relayNisInflate (" << CaTblPolicyModeName(armMode) << "): tag-0 running NIS "
@@ -18987,6 +19491,8 @@ main(int argc, char* argv[])
     bool foliageDepthClampArg = false;
     bool rngKeyedArg = false;
     bool rngKeyedProbeExtraTxArg = false;
+    bool shadowFloorVetoArg = false;
+    bool shadowFinderContactArg = false;
     bool intraCycleHandshakeDeferArg = false;
     uint32_t nTagsArg = 1;
     bool relayedRangingArg = false;
@@ -19578,6 +20084,21 @@ main(int argc, char* argv[])
                  "2.4 GHz 328 m, sigma 9.1 dB) -- the non-detection evidence a range-only filter otherwise discards "
                  "(Koch 2007). Gateways only: surveyed positions; no finder's true position is used.",
                  spec.acquireNegInfo);
+    cmd.AddValue("acquireMirrorTest",
+                 "DD 79 (v10), with --ekf5Window. False (default): off. True: every 20th full-window solve, the smoother solves its "
+                 "window twice on the window's own terms (ranges, IMU odometry, magnetometer, fixes; no history prior), from its "
+                 "trajectory and from its joint mirror (positions and the searchers' effective positions reflected across a line "
+                 "through two window points), "
+                 "and reflects the filter if the reflection's cost is lower by more than the k-th test's threshold: the chi2_1 "
+                 "quantile at tail 0.001*6/(pi^2 k^2), so a run's chance of any false reflection is at most 0.001. v8: the line is "
+                 "the one whose joint mirror has the smallest range + searcher-offset-prior cost; the test is skipped when that "
+                 "cost exceeds the window's by more than 10.83 (the ranges reject the mirror), and voided when the reflected solve "
+                 "does not reach the mirror root. v9: a reflection also needs the motion terms alone (odometry, heading walk, "
+                 "magnetometer) to drop by the same threshold, since only motion separates the two sides of a range mirror. "
+                 "Why: anchors on one "
+                 "line (REALISTIC-14 ROAD3: the camp's searchers below gateway 101) leave a mirror root the ranges cannot reject; "
+                 "seed 2313 locked on it and stayed 0.5-2.7 km off with SD < 8 m.",
+                 spec.acquireMirrorTest);
     cmd.AddValue("acquireHandoverCurvature",
                  "N.58, with --acquireParticles. False (default): the cloud hands over to the filter once its largest SD "
                  "is under a quarter of the cycle's MEDIAN range, which km-long 868 MHz ranges dominate. True: also only "
@@ -19966,8 +20487,15 @@ main(int argc, char* argv[])
                  "tier would shrink tr(P), divides by the tier's per-cycle cost, and escalates when the ratio exceeds "
                  "lambda; it demotes after --nDeescalate cycles on which staying is worth less than lambda/2. "
                  "--fixedVarThreshold is then unused. The suppress-only checks (evidence gate, witnesses) still apply. "
-                 "Other arms are unaffected.",
+                 "Other arms are unaffected. --benefitArm picks the arm(s) (default fixed_threshold).",
                  spec.benefitLambda);
+    cmd.AddValue("benefitArm",
+                 "Which arm(s) the TII-1 predicted-benefit rule (--benefitLambda) and --benefitSkip868 apply to: "
+                 "fixed_threshold (default) | ca_tbl | both. ca_tbl = ca_tbl_full and ca_tbl_no_integrity: the rule "
+                 "replaces their PCS escalation and PCS de-escalation, the integrity/suspect logic is untouched, and "
+                 "fixed_threshold stays a plain flat variance threshold. both = all three. The default reproduces "
+                 "every earlier result byte for byte. Not part of the preset.",
+                 spec.benefitArm);
     cmd.AddValue("benefitCost868J", "TII-1: joules per 868 MHz ranging slot, the cost --benefitSkip868 weighs (OURS, "
                  "~ tag-0 j_868 per cycle in PRESET-5)", spec.benefitCost868J);
     cmd.AddValue("benefitCost2p4J", "TII-1: joules per cycle on 2.4 GHz (OURS, ~ tag-0 j_2p4 / cycles_2p4, PRESET-5)",
@@ -19975,7 +20503,7 @@ main(int argc, char* argv[])
     cmd.AddValue("benefitCostUwbJ", "TII-1: joules per cycle on UWB (OURS, ~ tag-0 j_uwb / cycles_uwb, PRESET-5)",
                  spec.benefitCostUwbJ);
     cmd.AddValue("benefitSkip868",
-                 "TII-1. False (default). True (needs --benefitLambda > 0; fixed_threshold arm only): a node off "
+                 "TII-1. False (default). True (needs --benefitLambda > 0; arm(s) chosen by --benefitArm, fixed_threshold by default): a node off "
                  "868 MHz skips its 868 MHz ranging slot on a cycle where the 868 MHz anchors it last heard are "
                  "predicted to shrink tr(P), on top of this cycle's ranges, by less than lambda per joule of the slot. "
                  "The radio stays awake and listening; only the exchange is skipped and not billed.",
@@ -19987,6 +20515,97 @@ main(int argc, char* argv[])
                  "alone was too sparse to fix, and five-worker A(25 m) fell below 0.95 there. Inert without "
                  "--benefitSkip868.",
                  spec.benefitSkip868Min3);
+    cmd.AddValue("benefitReachSigma",
+                 "RS-1. False (default): off, byte-identical. True (under the benefit rule): the 868 -> 2.4 GHz reach test, and "
+                 "BenefitTierGain's 2.4 GHz candidate test, use radius t2PredictRadiusM + 2.45 * sigma_pos (sigma_pos = sqrt of the "
+                 "largest eigenvalue of the position P; 2.45 = sqrt(chi2_2(0.95) = 5.99)). UWB's radius is left alone.",
+                 spec.benefitReachSigma);
+    cmd.AddValue("benefitReachSigmaEscOnly",
+                 "RS-2. False (default): off, byte-identical. True, together with --benefitReachSigma: only the 868 -> 2.4 GHz "
+                 "escalation anchor count uses the widened radius; BenefitTierGain's 2.4 GHz candidate radius stays plain, so the "
+                 "zero-gain rule's gain <= 0 test is unaffected (RS-1 widened both and vetoed ZG-1 for unreachable nodes).",
+                 spec.benefitReachSigmaEscOnly);
+    cmd.AddValue("benefitSkipKeepLift",
+                 "KL-1. False (default): off, byte-identical. True (with --benefitSkip868): no 868 MHz skip on a cycle where the "
+                 "active tier gave < 3 ranges and the last 868 MHz anchor set would lift the distinct-anchor union to >= 3.",
+                 spec.benefitSkipKeepLift);
+    cmd.AddValue("worldJitterM",
+                 "WJ-1. 0 (default): off, byte-identical. J > 0: every worker's start position is shifted by a uniform offset in "
+                 "+-J m per axis, keyed on (seed, --worldJitterKey, worker) only, so both arms see the same shifted world. A "
+                 "world perturbation, not a policy one.",
+                 spec.worldJitterM);
+    cmd.AddValue("worldJitterKey", "WJ-1: the key of --worldJitterM.", spec.worldJitterKey);
+    cmd.AddValue("benefitZeroGainCheapest",
+                 "ZG-1. False (default): off, byte-identical. True (with --benefitLambda > 0 on the selected arm): a node on 868 MHz "
+                 "also escalates to 2.4 GHz when the predicted gain of 2.4 GHz and of UWB are both zero and the node's MEASURED mean "
+                 "per-cycle energy on active 2.4 GHz is below its measured mean on active 868 MHz (each from >= 10 cycles). Why: "
+                 "MIRROR-CATBL found ca_tbl_full's unreachable subjects held on active 868 MHz (about 19.5 mJ per cycle against "
+                 "14-15.6 on 2.4 GHz) because the benefit rule's only 868 -> 2.4 trigger needs 3 ranges within the 2.4 GHz radius.",
+                 spec.benefitZeroGainCheapest);
+    cmd.AddValue("caFilterReseed",
+                 "RS-2. False (default): off, byte-identical. True: ONLY the ca_tbl_full and ca_tbl_no_integrity arms (fixed_threshold and every "
+                 "other arm are untouched). On a cycle with >= 3 ranges from >= 3 distinct anchors, a weighted Gauss-Newton multilateration "
+                 "from the filter's estimate with the filter's own per-range variances; accepted only if its normalised residual is within "
+                 "chi^2 99 % for n-2 dof (n = 3: every range within 3 sigma) and a solve from the solution reflected across the line "
+                 "through the two anchors nearest the solution does not give a second sound solution more than 25 m away. If the fix "
+                 "disagrees with the filter (Mahalanobis^2 under P_filter + P_fix > 9.21), the position is set to the fix and the position "
+                 "covariance to P_fix (ekf5 only: the other states are kept, the cross terms zeroed, the window smoother cleared); this "
+                 "cycle's ranges are not applied again; 5 cycles refractory.",
+                 spec.caFilterReseed);
+    cmd.AddValue("twoPhaseFlatUntilLock",
+                 "TP-1. False (default): off, byte-identical. True: each ca_tbl_full / ca_tbl_no_integrity node keeps an uncertainty "
+                 "flag U (true at the start; false when tr(P) <= 0.5 x fixedVarThresholdM2; true again when tr(P) > fixedVarThresholdM2). "
+                 "While U is true the node takes fixed_threshold's own tier decision (same trigger, same sustained-health demotion) "
+                 "and never skips the 868 MHz floor slot; the benefit rule, ZG-1, ReachSigma, KeepLift and TII-1 are bypassed. While "
+                 "U is false CA's own rules run unchanged.",
+                 spec.twoPhaseFlatUntilLock);
+    cmd.AddValue("twoPhaseLockLevelM2",
+                 "TP-2. 0 (default): TP-1's own level, 0.5 x fixedVarThresholdM2. > 0: U goes false at tr(P) <= this value (m^2).",
+                 spec.twoPhaseLockLevelM2);
+    cmd.AddValue("twoPhaseReentryM2",
+                 "TP-2. 0 (default): TP-1's own level, fixedVarThresholdM2. > 0: U goes true again at tr(P) > this value (m^2).",
+                 spec.twoPhaseReentryM2);
+    cmd.AddValue("twoPhaseExitDwell",
+                 "TP-2. 1 (default): TP-1 exactly. D > 1: U goes false only after D consecutive COUNTED cycles (the cycles TP-1's "
+                 "own counter counts: those that reach the tier decision, not the coast cycles) with tr(P) <= the lock level; a "
+                 "counted cycle above it resets the run.",
+                 spec.twoPhaseExitDwell);
+    cmd.AddValue("subjDeadPollVetoAfterFix",
+                 "DV-1. False (default): the veto may act from the first cycle. True: only after the subject has had its first fix "
+                 "in this run (the trace's hadFix = 1 at least once); before that every poll happens.",
+                 spec.subjDeadPollVetoAfterFix);
+    cmd.AddValue("subjDeadPollVetoProbeEvery",
+                 "DV-1. Probe (poll anyway) on every M-th eligible cycle; default 4. 0 never probes.",
+                 spec.subjDeadPollVetoProbeEvery);
+    cmd.AddValue("subjDeadPollVeto",
+                 "DV-1. 0 (default): off, byte-identical. N > 0, ca_tbl_full / ca_tbl_no_integrity subjects only (never tag 0): a "
+                 "subject skips its 2.4 GHz / UWB poll when its previous N polls on the active tier delivered no static-anchor "
+                 "range and its last 868 MHz floor poll delivered none either; every 4th such cycle is polled anyway (a probe). "
+                 "The CAD listen is still charged; the cycle then proceeds as if the poll had returned nothing.",
+                 spec.subjDeadPollVeto);
+    cmd.AddValue("lostModeInflate",
+                 "LOST-1. False (default): off, byte-identical. True: every ekf5 filter counts, over its last 10 ungated "
+                 "range updates, those with NIS > chi^2_1(0.99) = 6.635; at >= 3 it re-opens the position covariance to "
+                 "the acquisition prior (Pxx, Pyy <- max(current, the Init variance), Pxy <- 0), keeps the estimate, "
+                 "clears the window smoother and must see 10 new updates before it can fire again. Why: BEN-CATBL "
+                 "found a filter lost for a whole run at traceSigma 5-50 m^2 with errM > 1 km; its 2.4 GHz innovations "
+                 "were 42-58 % above chi^2_1(0.99) while tracking filters were at 1-2 %. The form was chosen after "
+                 "that diagnosis; the constants are fixed.",
+                 spec.lostModeInflate);
+    cmd.AddValue("floorLog",
+                 "False (default): off, byte-identical. True: write floorlog_<arm>_seed<N>.csv, one row per measured node (tag 0 and "
+                 "subjects) per cycle: the 868 MHz floor slot's state (0 not applicable, 1 skipped by TII-1, 2 ranged, 3 not ranged "
+                 "otherwise), the active-tier anchor count, the floor's, the distinct-anchor count of both, and whether the cycle "
+                 "produced a fix. Output only.",
+                 spec.floorLog);
+    cmd.AddValue("nisLog",
+                 "False (default): nothing. True: write nis_<arm>_seed<N>.csv beside the trace -- one row per tag-0 "
+                 "filter update (every range, and every position fix) with the innovation, its variance S and the NIS "
+                 "against the state before the update (--imuFilter=ekf5 only). Observation only: the update's "
+                 "arithmetic never reads it, so every other output is byte-identical to the same run without it. "
+                 "Why: the trace has no NIS (its mahalanobis column is 0 under --integrityCheck=false), so whether "
+                 "the innovation statistic sees a lost filter could not be asked.",
+                 spec.nisLog);
     cmd.AddValue("benefitNisInflate",
                  "TII-3 F1. False (default). True (with --benefitLambda > 0): every predicted benefit -- the UWB "
                  "escalation and the 868 MHz skip -- is computed on P scaled by max(1, the filter's running mean NIS), so "
@@ -20742,6 +21361,18 @@ main(int argc, char* argv[])
                  "object draws from its own stream. A different realisation from the default, not a "
                  "different distribution.",
                  rngKeyedArg);
+    cmd.AddValue("shadowFloorVeto",
+                 "Log-only. Writes shadowveto_<arm>_seed<N>.csv: per node-cycle, the ranges the 868 MHz floor and the "
+                 "active tier delivered (static gateways and all), the energy of the cycle by tier, and whether the "
+                 "floor-first veto predicate (floor delivered no static-anchor range, active tier >= 2.4 GHz) held. "
+                 "Changes no decision, draw or other output.",
+                 shadowFloorVetoArg);
+    cmd.AddValue("shadowFinderContact",
+                 "Log-only. Writes shadowfinder_<arm>_seed<N>.csv: per subject-cycle, the distance to the nearest finder "
+                 "and gateway, the finder counts within each tier's nominal reach, and per tier the polls made, finders "
+                 "heard/blocked/unanswered/dropped and the finder and gateway ranges delivered. Changes no decision, "
+                 "draw or other output.",
+                 shadowFinderContactArg);
     cmd.AddValue("rngKeyedProbeExtraTx",
                  "Gate G138 only: one extra 868 MHz engine evaluation on an unused link at arm start, "
                  "the perturbation the keyed draws must absorb. Never part of a measured configuration.",
@@ -22594,6 +23225,11 @@ main(int argc, char* argv[])
         argv2.push_back(argv[i]);
     }
     cmd.Parse(static_cast<int>(argv2.size()), argv2.data());
+    if (spec.benefitArm != "fixed_threshold" && spec.benefitArm != "ca_tbl" && spec.benefitArm != "both")
+    {
+        std::cerr << "FATAL: --benefitArm=" << spec.benefitArm << " must be one of: fixed_threshold, ca_tbl, both\n";
+        return 1;
+    }
     if (g_collapse.on) // DD 39: refuse an incomplete collapse World
     {
         CaTblRubbleBracket brChk;
@@ -22669,6 +23305,8 @@ main(int argc, char* argv[])
     RadioFrontendSubmodule::SetAgcPerReceiver(g_agcPerReceiverArg); // B6
     g_rngKeyed = rngKeyedArg;
     g_rngKeyedProbeExtraTx = rngKeyedProbeExtraTxArg;
+    g_shadowFloorVeto = shadowFloorVetoArg;
+    g_shadowFinderContact = shadowFinderContactArg;
 
     // SY-2. --radioBasis is resolved here, before any energy account exists. The default
     // prints nothing, so no output moves with it.
@@ -24124,6 +24762,11 @@ main(int argc, char* argv[])
         spec.acquireHpB = -1.0;
         spec.acquireHpC = gwRidgeYArg * boxHalfM;
     }
+    if (spec.acquireMirrorTest && !(g_ekf5Window > 0))
+    {
+        std::cerr << "FATAL: --acquireMirrorTest needs --ekf5Window (the test runs in the window smoother)\n";
+        return 1;
+    }
     if (spec.acquireHandoverCurvature && !spec.acquireParticles)
     {
         std::cerr << "FATAL: --acquireHandoverCurvature needs --acquireParticles (it guards that cloud's handover)\n";
@@ -24445,7 +25088,31 @@ main(int argc, char* argv[])
                 }
                 dj << "]" << (ti + 1 < CA_TBL_TIER_COUNT ? "," : "") << "\n";
             }
-            dj << "  }\n}\n";
+            dj << "  }";
+            if (g_collapse.on)
+            {
+                // DD 81. OUTPUT ONLY, and only with --collapse --vizEvents: the World's geometry for the console's
+                // 3-D view (docs/DESIGN_DECISIONS.md DD 81). It writes what the engines were given and draws no
+                // random number, so a run without --collapse writes the same deployment.json as before. Workers
+                // are numbered as the run numbers them: the measured tag is node 1, peer k is node 1 + k.
+                // mastH: surveyed gateway masts are 15 m (see HorizontalRange); carryH: a carried device is 1.5 m
+                // above the ground, or above the pile's top inside its footprint (CollapseStandZ).
+                dj << ",\n  \"collapse\": {\n";
+                dj << "    \"footX\": " << g_collapse.footX << ", \"footY\": " << g_collapse.footY
+                   << ", \"pileH\": " << g_collapse.pileH << ",\n";
+                dj << "    \"depthMin\": " << g_collapse.depthMin << ", \"depthMax\": " << g_collapse.depthMax
+                   << ", \"bracket\": \"" << g_collapse.bracket << "\",\n";
+                dj << "    \"mastH\": 15, \"carryH\": 1.5, \"seed\": " << seedStart << ",\n";
+                dj << "    \"workers\": [";
+                for (uint32_t k = 0; k < nTagsArg; ++k)
+                {
+                    const Vector b = CollapseBuriedPos(seedStart, k);
+                    dj << (k ? ", " : "") << "{\"id\": " << (1 + k) << ", \"x\": " << b.x << ", \"y\": " << b.y
+                       << ", \"z\": " << b.z << ", \"depth\": " << (g_collapse.pileH - b.z) << "}";
+                }
+                dj << "]\n  }";
+            }
+            dj << "\n}\n";
         }
     }
 

@@ -18,6 +18,7 @@
 #include "ns3/core-module.h"
 
 #include <cmath>
+#include <random>
 #include <cstring>
 #include <iostream>
 
@@ -751,6 +752,51 @@ main(int argc, char* argv[])
         one(false, a);
         one(true, b);
         Check(std::memcmp(a, b, sizeof(a)) == 0, "window off: state and covariance bit-identical to a filter never configured");
+    }
+
+    // --- LOST-1 --lostModeInflate: a count of >= 3 NIS above chi^2_1(0.99) in the last 10 range updates ------
+    // Negative fixture: a filter fed consistent ranges never fires; a filter fed a +50 m biased stream fires, at
+    // exactly the 10th update, opens P to the Init variance, keeps the estimate, and is refractory for 10 updates.
+    {
+        const double ax[3] = {300.0, -150.0, -150.0}, ay[3] = {0.0, 260.0, -260.0}; // 120 degrees apart, 300 m out
+        auto feed = [&](CaTblImuEkf& f, int n, double bias, double sigma, std::mt19937& rng) {
+            std::normal_distribution<double> nd(0.0, 1.0);
+            for (int k = 0; k < n; ++k)
+            {
+                const int a = k % 3;
+                std::vector<CaTblRangeMeasurement> m(1);
+                std::vector<double> v(1, sigma * sigma);
+                m[0].anchorX = ax[a];
+                m[0].anchorY = ay[a];
+                m[0].rangeM = 300.0 + bias + sigma * nd(rng);
+                f.Update(m, v);
+            }
+        };
+        std::mt19937 r1(12345), r2(12345), r3(12345);
+        CaTblImuEkf good;
+        good.Init(0.0, 0.0, 25.0, 0.01, 1e-6, 1e-4);
+        good.SetLostMode(true);
+        feed(good, 600, 0.0, 3.0, r1);
+        Check(good.LostModeFirings() == 0, "lostMode: 600 consistent ranges (true position, sigma 3 m): never fires");
+        CaTblImuEkf off;
+        off.Init(0.0, 0.0, 25.0, 0.01, 1e-6, 1e-4);
+        feed(off, 60, 50.0, 3.0, r2);
+        Check(off.LostModeFirings() == 0, "lostMode off: a +50 m biased stream does not fire (and nothing is counted)");
+        CaTblImuEkf bad;
+        bad.Init(0.0, 0.0, 25.0, 0.01, 1e-6, 1e-4);
+        bad.SetLostMode(true);
+        feed(bad, 9, 50.0, 3.0, r3);
+        Check(bad.LostModeFirings() == 0, "lostMode: nine biased updates do not fire (the count needs ten entries)");
+        const double px = bad.X(), py = bad.Y();
+        feed(bad, 1, 50.0, 3.0, r3);
+        Check(bad.LostModeFirings() == 1, "lostMode: the tenth biased update fires");
+        Check(bad.X() == px || std::hypot(bad.X() - px, bad.Y() - py) < 60.0, "lostMode: the estimate is kept (moved only by that update)");
+        Check(bad.Pxx() >= 25.0 && bad.Pyy() >= 25.0 && bad.Cov(0, 1) == 0.0 && bad.Cov(0, 2) == 0.0 && bad.Cov(1, 4) == 0.0,
+              "lostMode: after firing Pxx, Pyy >= the Init variance, Pxy = 0, no position/sensor cross-covariance");
+        feed(bad, 9, 50.0, 3.0, r3);
+        Check(bad.LostModeFirings() == 1, "lostMode: refractory, no second firing within ten further updates");
+        feed(bad, 1, 50.0, 3.0, r3);
+        Check(bad.LostModeFirings() == 2, "lostMode: fires again when ten new updates have accrued");
     }
 
     std::cout << "\n  " << g_pass << " passed, " << g_fail << " failed\n";

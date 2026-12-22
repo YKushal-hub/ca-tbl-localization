@@ -593,7 +593,8 @@ struct CaTblPolicyConfig
     int nlosRSource;     //!< S2-C --nlosRSource: 0 operative tag (default), 1 detector verdict, 2 none
     uint32_t acquireMinAnchors; //!< S2-C --acquireMinAnchors: 0 off; else no sparse/Case D before a fix of this many ranges
     bool oracleTrigger; //!< ORACLE-ESC --oracleTrigger: fixed_threshold triggers on the true squared error (SetOracleTruth)
-    //! TII-1 --benefitLambda: 0 (default) off. > 0: fixed_threshold's trigger becomes the predicted-benefit rule --
+    //! TII-1 --benefitLambda: 0 (default) off. > 0: the trigger of the arm(s) --benefitArm selects (fixed_threshold by
+    //! default; ca_tbl_full / ca_tbl_no_integrity replace their PCS trigger) becomes the predicted-benefit rule --
     //! escalate when the next tier's expected tr(P) reduction per joule exceeds lambda (m^2/J), demote after
     //! nDeescalate cycles on which the current tier's falls below lambda/2. Sensor selection (Joshi & Boyd) on tiers.
     double benefitLambda;
@@ -604,8 +605,46 @@ struct CaTblPolicyConfig
     //! TII-3 F1 --benefitNisInflate: before any benefit is computed, P is scaled by max(1, the filter's running mean
     //! NIS), so an over-confident filter predicts larger gains and keeps ranging. False (default): P as it is.
     bool benefitNisInflate = false;
+    //! LOST-1 --lostModeInflate: ekf5 re-opens its position covariance when >= 3 of the last 10 range NIS exceed
+    //! chi^2_1(0.99). See CaTblImuEkf::SetLostMode. False (default): off, byte-identical.
+    bool lostModeInflate = false;
+    //! ZG-1 --benefitZeroGainCheapest: under the benefit rule, a node on 868 MHz also escalates to 2.4 GHz when the predicted
+    //! gain of 2.4 GHz and of UWB are both zero and its MEASURED mean per-cycle energy on 2.4 GHz is below that on 868 MHz
+    //! (>= 10 cycles of each). See CaTblPolicy::Step. False (default): off, byte-identical.
+    bool benefitZeroGainCheapest = false;
+    //! TP-1 --twoPhaseFlatUntilLock: a CA mode (FULL / NO_INTEGRITY) takes FIXED_THRESHOLD's own tier decision (escalate when
+    //! tr(P) > fixedVarThresholdM2, de-escalate after nDeescalate cycles of tr(P) < 0.5 fixedVarThresholdM2) and never skips the
+    //! 868 MHz floor slot, while the node's uncertainty flag U is true. U starts true, becomes false when tr(P) <= 0.5
+    //! fixedVarThresholdM2 and true again when tr(P) > fixedVarThresholdM2 (FT's own hysteresis band; no new constant).
+    //! While U is false CA's own rules run unchanged. False (default): off, byte-identical.
+    bool twoPhaseFlatUntilLock = false;
+    //! TP-2 --twoPhaseLockLevelM2 / --twoPhaseReentryM2 / --twoPhaseExitDwell: the thresholds and dwell of TP-1's flag U. Level L
+    //! (0 = the default 0.5 fixedVarThresholdM2): U goes false only after `twoPhaseExitDwell` consecutive COUNTED cycles (the cycles
+    //! TP-1's own counter counts: those that reach the tier decision, i.e. not the coast cycles) with tr(P) <= L; a counted cycle
+    //! with tr(P) > L resets the run. Re-entry R (0 = the default fixedVarThresholdM2): U goes true again at tr(P) > R.
+    //! Defaults (0, 0, 1) are exactly TP-1: byte-identical.
+    double twoPhaseLockLevelM2 = 0.0;
+    double twoPhaseReentryM2 = 0.0;
+    uint32_t twoPhaseExitDwell = 1;
+    //! RS-2 --caFilterReseed: only the CA modes (FULL, NO_INTEGRITY); FIXED_THRESHOLD never. On a cycle with >= 3 ranges from
+    //! >= 3 distinct anchors, a weighted multilateration from this cycle's ranges alone (the filter's own per-range variances)
+    //! is accepted if its normalised residual passes chi^2_{0.99}(n-2) (n = 3: every range within 3 sigma) and is not mirror-
+    //! ambiguous; if it disagrees with the filter (Mahalanobis^2 under P_filter + P_fix > 9.21 = chi^2_2(0.99)) the position is
+    //! set to the fix and the position covariance to P_fix (ekf5: other states kept, cross terms zeroed, window smoother
+    //! cleared). Refractory 5 cycles. False (default): off, byte-identical.
+    bool caFilterReseed = false;
+    //! RS-1 --benefitReachSigma: the 868 -> 2.4 GHz reach test and BenefitTierGain's 2.4 GHz candidate test use the radius
+    //! t2PredictRadiusM + 2.45 * sigma_pos (sigma_pos = sqrt of the largest eigenvalue of the position covariance). False
+    //! (default): the plain radius, byte-identical. UWB's reach radius is left alone.
+    bool benefitReachSigma = false;
+    //! RS-2 --benefitReachSigmaEscOnly (with benefitReachSigma): only the 868 -> 2.4 GHz escalation count uses the widened radius;
+    //! BenefitTierGain's 2.4 GHz candidate radius stays t2PredictRadiusM, so ZG-1's gain <= 0 test is unaffected.
+    bool benefitReachSigmaEscOnly = false;
     bool acquireNegInfo;          //!< C1 --acquireNegInfo: silent addressed gateways down-weight the acquisition particles
     bool acquireHandoverCurvature; //!< N.58 --acquireHandoverCurvature: hand over only once every range is linearisable
+    //! DD 79 --acquireMirrorTest (v4): the 60-cycle smoother tests its trajectory against the reflection across its anchors'
+    //! line by a likelihood ratio (chi2_1(0.999)) every 20th full-window solve. Needs --ekf5Window. False (default): off.
+    bool acquireMirrorTest = false;
     double negR50M[3];            //!< C1: per tier, the range at which a link works half the time (engine-fitted)
     double negSigmaDb;            //!< C1: the margin spread of that delivery curve
     bool relayNisInflate;         //!< B1 --relayNisInflate: the filter tracks its NIS so relays can scale P_B by it
@@ -1082,6 +1121,90 @@ class CaTblEkf
 };
 
 /**
+ * \brief DV-1 --subjDeadPollVeto: the history rule that decides whether a subject skips its 2.4 GHz / UWB poll this cycle.
+ *
+ * Skip when the previous `n` polls on the CURRENT active tier each delivered zero static-anchor ranges AND the last 868 MHz floor
+ * poll delivered zero static-anchor ranges. Every vetoed-eligible cycle is counted; the 4th, 8th, ... eligible cycle is polled anyway
+ * (a probe) so that the history refreshes. All inputs are from previous cycles. n = 0: never vetoes. A tier change resets the history;
+ * the 868 MHz tier is never vetoed. Pure bookkeeping, no randomness.
+ */
+class CaTblDeadPollVeto
+{
+  public:
+    explicit CaTblDeadPollVeto(uint32_t n = 0, uint32_t probeEvery = 4, bool afterFix = false)
+        : m_n(n),
+          m_probeEvery(probeEvery),
+          m_afterFix(afterFix)
+    {
+    }
+
+    //! True: skip the active-tier poll this cycle. False: poll (a probe is counted when the poll is a probe).
+    bool Decide(CaTblTier act)
+    {
+        if (m_n == 0 || act == CA_TBL_TIER_868 || (m_afterFix && !m_fixed))
+        {
+            // afterFix: until the node has had its first fix every poll happens, and nothing is counted.
+            Reset(act);
+            return false;
+        }
+        if (act != m_tier)
+        {
+            Reset(act);
+        }
+        if (m_dead < m_n || !m_floorZero)
+        {
+            m_run = 0;
+            return false;
+        }
+        ++m_run;
+        if (m_probeEvery > 0 && m_run % m_probeEvery == 0)
+        {
+            ++m_probes;
+            return false;
+        }
+        ++m_vetoes;
+        return true;
+    }
+    //! The result of an active-tier poll that was made (not for a vetoed cycle): its count of static-anchor ranges.
+    void NotePoll(CaTblTier act, size_t staticRanges)
+    {
+        if (act == CA_TBL_TIER_868)
+        {
+            return;
+        }
+        m_dead = (staticRanges == 0) ? m_dead + 1 : 0;
+        if (staticRanges > 0)
+        {
+            m_run = 0;
+        }
+    }
+    //! The result of an 868 MHz floor poll that was made: its count of static-anchor ranges.
+    void NoteFloor(size_t staticRanges) { m_floorZero = (staticRanges == 0); }
+    //! The node had a fix this cycle (the trace's hadFix = 1): the first one lifts the afterFix hold.
+    void NoteFix() { m_fixed = true; }
+    uint64_t Vetoes() const { return m_vetoes; }
+    uint64_t Probes() const { return m_probes; }
+
+  private:
+    void Reset(CaTblTier act)
+    {
+        m_tier = act;
+        m_dead = 0;
+        m_run = 0;
+    }
+    uint32_t m_n;
+    uint32_t m_probeEvery;
+    bool m_afterFix;
+    bool m_fixed = false;
+    CaTblTier m_tier = CA_TBL_TIER_868;
+    uint32_t m_dead = 0;      //!< consecutive polls on m_tier with zero static-anchor ranges
+    bool m_floorZero = false; //!< the last floor poll delivered zero static-anchor ranges
+    uint32_t m_run = 0;       //!< consecutive eligible cycles (for the probe)
+    uint64_t m_vetoes = 0;
+    uint64_t m_probes = 0;
+};
+
+/**
  * \brief Tier-selection policy: filter, confidence score, integrity gate, FSM.
  */
 class CaTblPolicy
@@ -1184,6 +1307,11 @@ class CaTblPolicy
     {
         FltFusePosition(zx, zy, varM2);
     }
+    /** --nisLog: tag-0's ekf5 appends one CaTblNisRec per update to *sink (nullptr: off, the default).
+     *  Observation only; the update's arithmetic never reads it. SetNisCtx labels who is fusing. */
+    void SetNisLog(std::vector<CaTblNisRec>* sink) { m_ekf5.SetNisLog(sink); }
+    void SetNisCtx(int ctx) { m_ekf5.SetNisCtx(ctx); }
+    uint64_t LostModeFirings() const { return m_ekf5.LostModeFirings(); } //!< --lostModeInflate
 
     //! --imuFilter=ekf5: predictions from a moving IMU step / with no displacement, and the
     //! filter's current heading-offset, gyro-bias (rad/s) and stride-scale estimates.
@@ -1314,6 +1442,13 @@ class CaTblPolicy
     double GetTofRecalBias() const { return m_recalBias; }
     //! B1 --relayNisInflate: this filter's running NIS mean (1.0 until it has updates or when off).
     uint64_t GetPfCurvatureHolds() const { return m_pfCurvatureHolds; }
+    uint64_t GetMirrorTests() const { return m_ekf5.MirrorTests(); } //!< DD 79
+    uint64_t GetMirrorFlips() const { return m_ekf5.MirrorFlips(); } //!< DD 79
+    double GetMirrorMaxStat() const { return m_ekf5.MirrorMaxStat(); } //!< DD 79 v6 diagnostic
+    uint64_t GetMirrorOverFlat() const { return m_ekf5.MirrorOverFlat(); } //!< DD 79 v6 diagnostic
+    uint64_t GetMirrorSkipNotAmbiguous() const { return m_ekf5.MirrorSkipNotAmbiguous(); } //!< DD 79 v7 diagnostic
+    uint64_t GetMirrorVoidNotMirror() const { return m_ekf5.MirrorVoidNotMirror(); }       //!< DD 79 v7 diagnostic
+    uint64_t GetMirrorBlockNoMotion() const { return m_ekf5.MirrorBlockNoMotion(); }       //!< DD 79 v9 diagnostic
     double GetNisMean() const { return m_config.imuFilterEkf5 ? m_ekf5.NisMean() : m_ekf.NisMean(); }
     uint64_t GetTofRecalPairs() const { return m_recalPairs; }
     //! B2 --rssiCorrInflate: 868 MHz ranges inflated, and their mean variance factor.
@@ -1355,6 +1490,43 @@ class CaTblPolicy
     //! Escalations suppressed because fewer than 3 UWB anchors were predicted in range.
     uint64_t GetPredictBlockedCoverage() const { return m_predictBlockedCoverage; }
     //! 868->2.4 escalations suppressed because tier 2 had no recent neighbour evidence.
+    /** ZG-1: the driver reports the node's cumulative energy (J) after a cycle that ran on `activeTier`; the policy keeps
+     *  a running mean of the per-cycle difference by tier. Called only under --benefitZeroGainCheapest. */
+    void NoteCumulativeEnergy(CaTblTier activeTier, double totalJ)
+    {
+        if (m_zgPrevTotal >= 0.0)
+        {
+            m_zgSumJ[activeTier] += totalJ - m_zgPrevTotal;
+            ++m_zgN[activeTier];
+        }
+        m_zgPrevTotal = totalJ;
+    }
+    /** RS-1: the 2.4 GHz reach radius the benefit rule uses this cycle (m). Plain t2PredictRadiusM unless benefitReachSigma. */
+    double ReachRadius2p4() const
+    {
+        if (!m_config.benefitReachSigma)
+        {
+            return m_config.t2PredictRadiusM;
+        }
+        const double a = FltPxx();
+        const double c = FltPyy();
+        const double b = FltPxy();
+        const double half = 0.5 * (a + c);
+        const double lmax = half + std::sqrt(std::max(0.0, 0.25 * (a - c) * (a - c) + b * b));
+        // k = 2.45 = sqrt(5.99), the 95 % radius of a 2-D Gaussian (chi-square, 2 d.o.f., 0.95 = 5.99): an anchor is "in
+        // reach" if it is within the 2.4 GHz radius of ANY position inside the filter's 95 % region. Fixed before any run.
+        return m_config.t2PredictRadiusM + 2.45 * std::sqrt(std::max(0.0, lmax));
+    }
+    uint64_t ZeroGainEscalations() const { return m_zgEsc; }
+    uint64_t ReseedAttempts() const { return m_rsAttempts; }
+    uint64_t ReseedAccepted() const { return m_rsAccepted; }
+    uint64_t ReseedAmbiguous() const { return m_rsAmbiguous; }
+    uint64_t Reseeds() const { return m_rsReseeds; }
+    /** TP-1: true while the node is in the flat (FT-identical) phase; the driver then never skips the 868 MHz floor slot. */
+    bool TwoPhaseFlat() const { return m_config.twoPhaseFlatUntilLock && m_twoPhaseU; }
+    uint64_t TwoPhaseUncertainCycles() const { return m_tpUncertain; }
+    uint64_t TwoPhaseCycles() const { return m_tpCycles; }
+    uint64_t TwoPhaseToFalse() const { return m_tpToFalse; }
     uint64_t GetEvidenceBlockedT2() const { return m_evidenceBlockedT2; }
     uint64_t GetDeescalationCount() const { return m_deescalations; }
     uint64_t GetSuspectCount() const { return m_suspects; }
@@ -1507,6 +1679,22 @@ class CaTblPolicy
     CaTblTier m_tier;
     uint32_t m_deescalateCounter;
 
+    double m_zgSumJ[3] = {0.0, 0.0, 0.0}; //!< ZG-1: sum of measured per-cycle joules by the tier active that cycle
+    uint64_t m_zgN[3] = {0, 0, 0};
+    double m_zgPrevTotal = -1.0;
+    uint64_t m_zgEsc = 0;
+    bool TryCaFilterReseed(const std::vector<CaTblRangeMeasurement>& meas, const std::vector<double>& varM2); //!< RS-2
+    uint64_t m_rsAttempts = 0;  //!< RS-2
+    uint64_t m_rsAccepted = 0;  //!< RS-2: a sound (residual-passing, unambiguous) fix
+    uint64_t m_rsAmbiguous = 0; //!< RS-2: rejected as mirror-ambiguous
+    uint64_t m_rsReseeds = 0;   //!< RS-2
+    size_t m_rsPrevN = 0; //!< RS-2: number of ranges at the previous Step (coast detection)
+    int32_t m_rsRefractory = 0; //!< RS-2: cycles left before another reseed is allowed
+    bool m_twoPhaseU = true;       //!< TP-1: the node's uncertainty flag U
+    uint32_t m_tpDwell = 0;        //!< TP-2: consecutive counted cycles with tr(P) <= the lock level
+    uint64_t m_tpUncertain = 0;    //!< TP-1: node-cycles decided with U true
+    uint64_t m_tpCycles = 0;       //!< TP-1: node-cycles decided
+    uint64_t m_tpToFalse = 0;      //!< TP-1: U -> false transitions
     uint64_t m_escalations;
     uint32_t m_consecutiveRejections;
     uint64_t m_reinitFallbackCount;
